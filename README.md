@@ -26,8 +26,10 @@
    - `node_count`：节点数，推荐 13 / 32 / 48；0 表示全部 56 个。
    - `probe` / `verify_tunnel`：基础探测 / 真实隧道握手验证（后者更慢但更准）。
    - `transport` / `h2_pool`：H3 默认；H2 配合扩展池可批量生成候选。
-   - `sni_pool` / `chain_proxy`：SNI 候选池轮换 / 二级代理落地。
-   - `rotate_token`：轮换订阅 token；`legacy_path`：兼容旧固定路径（不建议长期开启）。
+   - `sni_pool` / `chain_proxy` / `custom_endpoint`：SNI 轮换 / 二级代理落地 / 附加 Endpoint。
+   - `mtu` / `cc` / `test_url`：MTU、拥塞控制、url-test 探测地址。
+   - `no_ipv6` / `keep_known_bad`：不生成 IPv6 / 保留已标记坏段（一般不建议）。
+   - `rotate_token`：轮换订阅 token；旧 YAML 与 sing-box JSON 会一起删除。`legacy_path`：兼容旧固定路径（不建议长期开启）。
    - `reuse_config`：复用现有 `configs/usque-config.json`。
    - `commit`：默认关闭；勾选后才把含私钥的文件提交到仓库并发布订阅。
 3. 流程：安装依赖并跑测试 → 注册或复用账号 → 下载 mihomo Alpha → 生成订阅（第一轮）→ 可选隧道验证 → 合并验证结果重新生成 → `validate.py` + `mihomo -t` 校验 → 复制到 `configs/` → 按需 commit → 上传 artifact。
@@ -50,7 +52,7 @@ scripts/generate.py                   探测 + 多格式输出 + meta + token
 scripts/validate.py                   结构与引用完整性校验
 scripts/verify_tunnel.py              mihomo Alpha 真实隧道握手验证
 scripts/egress_check.py               出口 IP / 地区 / ChatGPT 可达性检测
-tests/test_generate.py                14 项生成逻辑回归测试
+tests/test_generate.py                16 项生成逻辑回归测试
 worker/                               可选订阅保护 Worker（KV + 签名 token + 密码）
 .github/workflows/generate-warp.yml   生成工作流
 configs/                              已发布订阅、账号、健康报告与 token

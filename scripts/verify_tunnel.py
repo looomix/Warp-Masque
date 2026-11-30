@@ -117,6 +117,7 @@ def main():
     parser.add_argument("--timeout", type=float, default=8.0)
     parser.add_argument("--mtu", type=int, default=1280)
     parser.add_argument("--sni", default=g.SNI)
+    parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
     parser.add_argument("--test-url", default=TEST_URL)
     args = parser.parse_args()
 
@@ -130,12 +131,14 @@ def main():
         nodes = nodes[:args.limit]
     if not nodes:
         raise SystemExit("health.json 中没有待验证节点")
+    snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
 
     workroot = tempfile.mkdtemp(prefix="warp-verify-")
     try:
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             results = list(pool.map(
-                lambda pair: verify_one(*pair, cfg, args.mihomo, args.sni, args.mtu,
+                lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
+                                        snis[pair[0] % len(snis)], args.mtu,
                                         args.timeout, args.test_url, workroot),
                 enumerate(nodes),
             ))

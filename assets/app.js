@@ -115,6 +115,10 @@
     if (Number.isNaN(date.getTime())) return String(value);
     return date.toLocaleString("zh-CN", { hour12: false });
   }
+  function testUrl() {
+    const el = $("#testUrl");
+    return (el && el.value.trim()) || TEST_URL;
+  }
   async function fetchText(path, timeout = 9000, extraTargets = []) {
     const targets = path.includes("://") ? [path, ...extraTargets] : [path, `${RAW_BASE}/${path}`, `${JSD_BASE}/${path}`, ...extraTargets];
     for (const target of targets) {
@@ -144,18 +148,25 @@
   function subUrl() { return `${PAGES_BASE}/${subPath()}`; }
   function mirrorUrl() { return `https://gh-proxy.com/${RAW_BASE}/${subPath()}`; }
   function importUrl() { return `clash://install-config?url=${encodeURIComponent(mirrorUrl())}`; }
-  function singboxUrl() { return `${PAGES_BASE}/${subPath().replace(/\.yaml$/, ".sing-box.json")}`; }
+  function singboxPath() {
+    const path = subPath();
+    return /\.yaml$/.test(path) ? path.replace(/\.yaml$/, ".sing-box.json") : path;
+  }
+  function singboxUrl() { return `${PAGES_BASE}/${singboxPath()}`; }
   function fillAddresses() {
     $("#subRemote").value = subUrl();
     $("#subMirror").value = mirrorUrl();
+    if ($("#subSingbox")) $("#subSingbox").value = singboxUrl();
     $("#clashImport").value = importUrl();
-    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
+    ["#copyRemote", "#copyMirror", "#copySingbox", "#copyImport", "#qrButton"].forEach((id) => {
       if ($(id)) $(id).disabled = false;
     });
   }
   function blankAddresses() {
-    ["#subRemote", "#subMirror", "#clashImport"].forEach((id) => { $(id).value = ""; });
-    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
+    ["#subRemote", "#subMirror", "#subSingbox", "#clashImport"].forEach((id) => {
+      if ($(id)) $(id).value = "";
+    });
+    ["#copyRemote", "#copyMirror", "#copySingbox", "#copyImport", "#qrButton"].forEach((id) => {
       if ($(id)) $(id).disabled = true;
     });
   }
@@ -305,14 +316,14 @@
     Object.keys(byServer).sort().forEach((server) => {
       const gname = `入口 ${server} 最快端口`;
       entries.push(gname);
-      blocks.push(`  - name: ${q(gname)}\n    type: url-test\n    url: ${TEST_URL}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n${ind(byServer[server])}`);
+      blocks.push(`  - name: ${q(gname)}\n    type: url-test\n    url: ${testUrl()}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n${ind(byServer[server])}`);
     });
     const chains = chainList();
     const top = [
       ["🚀 节点选择", "select", ["♻️ 自动选择", "🔄 故障转移", "☑️ 手动切换", "DIRECT"], ""],
-      ["♻️ 自动选择", "url-test", entries, `\n    url: ${TEST_URL}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true`],
+      ["♻️ 自动选择", "url-test", entries, `\n    url: ${testUrl()}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true`],
       ["☑️ 手动切换", "select", names, ""],
-      ["🔄 故障转移", "fallback", names, `\n    url: ${TEST_URL}\n    interval: 180\n    lazy: true`],
+      ["🔄 故障转移", "fallback", names, `\n    url: ${testUrl()}\n    interval: 180\n    lazy: true`],
     ];
     if (chains.length) top.push(["链式出口", "select", chains, ""]);
     const services = [
@@ -419,7 +430,7 @@
       if (chains.length) outbound.dialer = "chain";
       return outbound;
     });
-    outbounds.push({ type: "urltest", tag: "auto", outbounds: nodes.map((_, i) => `warp-${i}`), url: TEST_URL, interval: "5m", tolerance: 50 });
+    outbounds.push({ type: "urltest", tag: "auto", outbounds: nodes.map((_, i) => `warp-${i}`), url: testUrl(), interval: "5m", tolerance: 50 });
     outbounds.push({ type: "selector", tag: "proxy", outbounds: ["auto", ...nodes.map((_, i) => `warp-${i}`), "direct"] });
     outbounds.push({ type: "direct", tag: "direct" });
     if (chains.length) outbounds.push({ type: "selector", tag: "chain", outbounds: [...chains, "direct"] });
@@ -684,10 +695,12 @@
   function showQr() {
     const text = subUrl();
     if (!text) { toast("没有可展示的订阅地址"); return; }
+    if (typeof window.qrcode !== "function") { toast("二维码组件未加载，请刷新页面重试"); return; }
     const qr = window.qrcode(0, "M");
     qr.addData(text);
     qr.make();
-    $("#qrImage").src = qr.createDataURL(6);
+    // 用内联 SVG 而不是 <img src="data:image/gif;...">，避免部分浏览器拦截 GIF data URL
+    $("#qrImage").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4 });
     $("#qrUrl").textContent = text;
     $("#qrModal").hidden = false;
   }
@@ -719,6 +732,7 @@
     });
     $("#copyRemote").addEventListener("click", () => { copyText(subUrl(), "订阅地址已复制"); completeWizard("subscribe"); });
     $("#copyMirror").addEventListener("click", () => copyText(mirrorUrl(), "镜像地址已复制"));
+    if ($("#copySingbox")) $("#copySingbox").addEventListener("click", () => copyText(singboxUrl(), "sing-box 地址已复制"));
     $("#copyImport").addEventListener("click", () => copyText(importUrl(), "导入链接已复制"));
     if ($("#qrButton")) $("#qrButton").addEventListener("click", showQr);
     if ($("#qrClose")) $("#qrClose").addEventListener("click", () => { $("#qrModal").hidden = true; });
@@ -788,7 +802,7 @@
       const res = await fetch(`configs/usque-config.json?t=${stamp}`, { cache: "no-store" });
       if (res.ok) account = await res.json();
     } catch { /* 可能未公开 */ }
-    const path = state.subscription ? state.subscription.path.replace(/^configs\//, "") : "configs/warp-masque.yaml";
+    const path = state.subscription ? state.subscription.path : "configs/warp-masque.yaml";
     yaml = await fetchText(path);
     if (!account && !yaml) {
       status("未找到已发布的配置。请运行 Actions（开启 commit）或手动粘贴账号。", true);

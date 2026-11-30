@@ -47,6 +47,7 @@
           </div>
           <div class="field"><label>公开订阅地址（随机 token 路径，GitHub Pages）</label><div class="input-action"><input id="subRemote" type="text" readonly /><button type="button" class="btn btn-mini" id="copyRemote">复制</button><button type="button" class="btn btn-mini" id="qrButton">二维码</button></div></div>
           <div class="field"><label>镜像订阅地址（gh-proxy，便于网络受限环境拉取）</label><div class="input-action"><input id="subMirror" type="text" readonly /><button type="button" class="btn btn-mini" id="copyMirror">复制</button></div></div>
+          <div class="field"><label>sing-box 订阅地址（同 token 的 JSON 版本）</label><div class="input-action"><input id="subSingbox" type="text" readonly /><button type="button" class="btn btn-mini" id="copySingbox">复制</button></div></div>
           <div class="field"><label>Clash 导入链接（使用镜像）</label><div class="input-action"><input id="clashImport" type="text" readonly /><button type="button" class="btn btn-mini" id="copyImport">复制</button></div></div>
           <p class="hint" id="accountStatus">Actions 生成完成后，页面会自动读取账号 JSON 与订阅 YAML。默认工作流不提交含私钥的文件；勾选 commit 后才发布订阅，并可用 rotate_token 作废旧链接。</p>
           <div class="field-grid">
@@ -65,7 +66,7 @@
         <div class="card step">
           <div class="step-head"><span>02</span><div><h3>配置选项</h3><p>端点池来自 <code>configs/endpoints.json</code>，本地与云端共用；失效端点只需改这一个文件。</p></div></div>
           <div class="field-grid">
-            <div class="field"><label>MASQUE 模式</label><select id="network"><option value="h3">H3（默认）</option><option value="h2">H2</option><option value="h3-l4proxy">H3-L4</option></select></div>
+            <div class="field"><label>MASQUE 模式</label><select id="network"><option value="h3">H3（默认）</option><option value="h2">H2</option></select></div>
             <div class="field"><label>Endpoint 范围</label><select id="endpointMode"><option value="all">全部（v4 + v6）</option><option value="v4">仅 IPv4</option><option value="v6">仅 IPv6</option></select></div>
             <div class="field"><label>MASQUE 端口</label><select id="portMode"><option value="all">全部（7 个端口）</option><option>443</option><option>500</option><option>1701</option><option>4500</option><option>4443</option><option>8443</option><option>8095</option></select></div>
             <div class="field"><label for="nodeCount">节点数量（0 = 全部）</label><input id="nodeCount" type="number" min="0" max="500" value="0" /></div>
@@ -142,7 +143,7 @@
     <footer class="footer"><div class="wrap"><strong>Warp-Masque free · WARP Config Generator</strong><span>静态前端 + GitHub Actions 云端生成</span><span>非官方项目</span></div></footer>
 
     <div class="modal" id="qrModal" hidden>
-      <div class="modal-card"><h3>扫码导入订阅</h3><img id="qrImage" alt="订阅二维码" /><p class="hint" id="qrUrl"></p><button type="button" class="btn btn-mini" id="qrClose">关闭</button></div>
+      <div class="modal-card"><h3>扫码导入订阅</h3><div id="qrImage" class="qr-canvas" role="img" aria-label="订阅二维码"></div><p class="hint" id="qrUrl"></p><button type="button" class="btn btn-mini" id="qrClose">关闭</button></div>
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="assets/qrcode.min.js" defer></script>

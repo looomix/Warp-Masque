@@ -49,6 +49,11 @@ function constantEqual(a, b) {
   for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
   return diff === 0;
 }
+function esc(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  })[ch]);
+}
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -116,8 +121,10 @@ function adminPage(config, subUrl) {
 <form method="post" action="/api/rotate"><button>轮换订阅 token</button></form></div>
 <div class="card"><h2>回源配置</h2><p>填入 Actions 发布到 Pages 的订阅地址（含随机 token 路径）。Worker 每 4 小时按需回源，不主动注册 WARP 设备。</p>
 <form method="post" action="/api/config">
-<input name="upstream" placeholder="https://owner.github.io/repo/configs/sub-xxxx.yaml" value="${config.upstream || ""}" style="width:100%">
+<input name="upstream" placeholder="https://owner.github.io/repo/configs/sub-xxxx.yaml" value="${esc(config.upstream)}" style="width:100%">
 <label><input type="checkbox" name="basicAuth" ${config.basicAuth ? "checked" : ""}> 回源地址需要 Basic Auth（可选）</label>
+<input name="upstreamUser" placeholder="Basic Auth 用户名（可选）" value="${esc(config.upstreamUser)}" style="width:100%">
+<input name="upstreamPass" type="password" placeholder="Basic Auth 密码（可选）" value="${esc(config.upstreamPass)}" style="width:100%">
 <button>保存</button></form></div>
 <div class="card"><h2>操作</h2><form method="post" action="/api/refresh"><button>立即刷新缓存</button></form>
 <form method="post" action="/api/logout"><button>退出登录</button></form></div>`);
@@ -189,6 +196,8 @@ export default {
         const form = await request.formData();
         config.upstream = String(form.get("upstream") || "").trim();
         config.basicAuth = form.get("basicAuth") === "on";
+        config.upstreamUser = String(form.get("upstreamUser") || "");
+        config.upstreamPass = String(form.get("upstreamPass") || "");
         if (!/^https:\/\//.test(config.upstream)) return json({ error: "回源地址必须是 https" }, 400);
         if (!config.subToken) config.subToken = await hmac(info.secret, randomHex(16)).then(b64u);
         await env.SUB_KV.put("config", JSON.stringify(config));
