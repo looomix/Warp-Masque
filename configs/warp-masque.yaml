@@ -1,8 +1,8 @@
-# Cloudflare WARP MASQUE 订阅 · GitHub Actions 自动生成
-# 生成时间: 2026-11-25 12:48:44
-# 节点: 56 个（已验证端点按延迟升序在前，未验证端点在后）
-# 内核: masque 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type
-# private-key 等同账号凭据，请勿公开转发
+# Warp-Masque free · MASQUE 订阅（configs/base-template.yaml 渲染）
+# 生成时间: 2026-11-30 18:44:09
+# 提示：proxy 的 private-key 等同账号凭据，请勿公开转发本文件。
+# 需要 Mihomo Alpha >= 1.19.0-alpha；稳定版会报 unknown proxy type: masque。
+
 mode: rule
 allow-lan: false
 mixed-port: 7890
@@ -12,6 +12,7 @@ unified-delay: true
 tcp-concurrent: true
 log-level: info
 global-ua: clash.meta
+profile-update-interval: 4
 
 external-controller: 127.0.0.1:9090
 profile:
@@ -35,164 +36,36 @@ dns:
   listen: 0.0.0.0:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  default-nameserver: [223.5.5.5, 119.29.29.29]
+  fake-ip-filter:
+    - geosite:private
+    - geosite:cn
+    - "*.lan"
+    - "*.local"
+    - "*.msftconnecttest.com"
+    - "*.msftncsi.com"
+    - time.windows.com
+    - time.apple.com
+  use-hosts: true
+  respect-rules: true
+  default-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
   nameserver:
     - https://223.5.5.5/dns-query
     - https://1.12.12.12/dns-query
   nameserver-policy:
-    'geosite:cn,private':
+    "geosite:cn,private":
       - https://223.5.5.5/dns-query
       - https://1.12.12.12/dns-query
-    'geosite:geolocation-!cn':
+    "geosite:geolocation-!cn":
       - https://1.1.1.1/dns-query
       - https://8.8.8.8/dns-query
+  proxy-server-nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
 
 proxies:
-  # 延迟 1ms
-  - name: "WARP | 162.159.199.2 | 4443"
-    type: masque
-    server: 162.159.199.2
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 443"
-    type: masque
-    server: 162.159.198.1
-    port: 443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 500"
-    type: masque
-    server: 162.159.198.1
-    port: 500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 1701"
-    type: masque
-    server: 162.159.198.1
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 4500"
-    type: masque
-    server: 162.159.198.1
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 4443"
-    type: masque
-    server: 162.159.198.1
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 8443"
-    type: masque
-    server: 162.159.198.1
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.1 | 8095"
-    type: masque
-    server: 162.159.198.1
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 443"
-    type: masque
-    server: 162.159.198.2
-    port: 443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
+  # WARP | 162.159.198.2 | 500
   - name: "WARP | 162.159.198.2 | 500"
     type: masque
     server: 162.159.198.2
@@ -208,11 +81,46 @@ proxies:
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 1701"
+
+  # WARP | 162.159.199.2 | 500
+  - name: "WARP | 162.159.199.2 | 500"
+    type: masque
+    server: 162.159.199.2
+    port: 500
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: speed.cloudflare.com
+
+  # WARP | 162.159.198.1 | 443
+  - name: "WARP | 162.159.198.1 | 443"
+    type: masque
+    server: 162.159.198.1
+    port: 443
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: zt-masque.cloudflareclient.com
+
+  # WARP | 162.159.198.2 | 443
+  - name: "WARP | 162.159.198.2 | 443"
     type: masque
     server: 162.159.198.2
-    port: 1701
+    port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -224,11 +132,12 @@ proxies:
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 4500"
+
+  # WARP | 162.159.199.2 | 443
+  - name: "WARP | 162.159.199.2 | 443"
     type: masque
-    server: 162.159.198.2
-    port: 4500
+    server: 162.159.199.2
+    port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -239,12 +148,13 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 4443"
+    sni: speed.cloudflare.com
+
+  # WARP | 162.159.198.1 | 500
+  - name: "WARP | 162.159.198.1 | 500"
     type: masque
-    server: 162.159.198.2
-    port: 4443
+    server: 162.159.198.1
+    port: 500
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -255,40 +165,9 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 8443"
-    type: masque
-    server: 162.159.198.2
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.198.2 | 8095"
-    type: masque
-    server: 162.159.198.2
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
+    sni: zt-masque.cloudflareclient.com
+
+  # WARP | 162.159.199.1 | 443
   - name: "WARP | 162.159.199.1 | 443"
     type: masque
     server: 162.159.199.1
@@ -304,7 +183,8 @@ proxies:
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: www.cloudflareaccess.com
-  # 延迟 2ms
+
+  # WARP | 162.159.199.1 | 500
   - name: "WARP | 162.159.199.1 | 500"
     type: masque
     server: 162.159.199.1
@@ -319,187 +199,12 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.1 | 1701"
-    type: masque
-    server: 162.159.199.1
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.1 | 4500"
-    type: masque
-    server: 162.159.199.1
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.1 | 4443"
-    type: masque
-    server: 162.159.199.1
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.1 | 8443"
-    type: masque
-    server: 162.159.199.1
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.1 | 8095"
-    type: masque
-    server: 162.159.199.1
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 443"
-    type: masque
-    server: 162.159.199.2
-    port: 443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 500"
-    type: masque
-    server: 162.159.199.2
-    port: 500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 1701"
-    type: masque
-    server: 162.159.199.2
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 4500"
-    type: masque
-    server: 162.159.199.2
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 8443"
-    type: masque
-    server: 162.159.199.2
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 延迟 2ms
-  - name: "WARP | 162.159.199.2 | 8095"
-    type: masque
-    server: 162.159.199.2
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
+    sni: speed.cloudflare.com
+
+  # WARP | 2606:4700:103::1 | 443
   - name: "WARP | 2606:4700:103::1 | 443"
     type: masque
-    server: 2606:4700:103::1
+    server: "2606:4700:103::1"
     port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
@@ -511,107 +216,12 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 500"
-    type: masque
-    server: 2606:4700:103::1
-    port: 500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 1701"
-    type: masque
-    server: 2606:4700:103::1
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 4500"
-    type: masque
-    server: 2606:4700:103::1
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 4443"
-    type: masque
-    server: 2606:4700:103::1
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 8443"
-    type: masque
-    server: 2606:4700:103::1
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::1 | 8095"
-    type: masque
-    server: 2606:4700:103::1
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
+    sni: zt-masque.cloudflareclient.com
+
+  # WARP | 2606:4700:103::2 | 443
   - name: "WARP | 2606:4700:103::2 | 443"
     type: masque
-    server: 2606:4700:103::2
+    server: "2606:4700:103::2"
     port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
@@ -624,10 +234,11 @@ proxies:
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 500"
+
+  # WARP | 2606:4700:103::1 | 500
+  - name: "WARP | 2606:4700:103::1 | 500"
     type: masque
-    server: 2606:4700:103::2
+    server: "2606:4700:103::1"
     port: 500
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
@@ -639,91 +250,12 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 1701"
-    type: masque
-    server: 2606:4700:103::2
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 4500"
-    type: masque
-    server: 2606:4700:103::2
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 4443"
-    type: masque
-    server: 2606:4700:103::2
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 8443"
-    type: masque
-    server: 2606:4700:103::2
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:103::2 | 8095"
-    type: masque
-    server: 2606:4700:103::2
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
+    sni: speed.cloudflare.com
+
+  # WARP | 2606:4700:104::1 | 443
   - name: "WARP | 2606:4700:104::1 | 443"
     type: masque
-    server: 2606:4700:104::1
+    server: "2606:4700:104::1"
     port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
@@ -735,204 +267,13 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 500"
-    type: masque
-    server: 2606:4700:104::1
-    port: 500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 1701"
-    type: masque
-    server: 2606:4700:104::1
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 4500"
-    type: masque
-    server: 2606:4700:104::1
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 4443"
-    type: masque
-    server: 2606:4700:104::1
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 8443"
-    type: masque
-    server: 2606:4700:104::1
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::1 | 8095"
-    type: masque
-    server: 2606:4700:104::1
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
+    sni: zt-masque.cloudflareclient.com
+
+  # WARP | 2606:4700:104::2 | 443
   - name: "WARP | 2606:4700:104::2 | 443"
     type: masque
-    server: 2606:4700:104::2
+    server: "2606:4700:104::2"
     port: 443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 500"
-    type: masque
-    server: 2606:4700:104::2
-    port: 500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 1701"
-    type: masque
-    server: 2606:4700:104::2
-    port: 1701
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 4500"
-    type: masque
-    server: 2606:4700:104::2
-    port: 4500
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 4443"
-    type: masque
-    server: 2606:4700:104::2
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 8443"
-    type: masque
-    server: 2606:4700:104::2
-    port: 8443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-  # 未验证（Runner 无 IPv6 出口）
-  - name: "WARP | 2606:4700:104::2 | 8095"
-    type: masque
-    server: 2606:4700:104::2
-    port: 8095
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -946,192 +287,204 @@ proxies:
     sni: www.cloudflareaccess.com
 
 proxy-groups:
-  - name: 节点选择
-    type: select
-    proxies: [自动选择, 故障转移, 手动切换, DIRECT]
-  - name: 手动切换
-    type: select
-    proxies:
-      - "WARP | 162.159.199.2 | 4443"
-      - "WARP | 162.159.198.1 | 443"
-      - "WARP | 162.159.198.1 | 500"
-      - "WARP | 162.159.198.1 | 1701"
-      - "WARP | 162.159.198.1 | 4500"
-      - "WARP | 162.159.198.1 | 4443"
-      - "WARP | 162.159.198.1 | 8443"
-      - "WARP | 162.159.198.1 | 8095"
-      - "WARP | 162.159.198.2 | 443"
-      - "WARP | 162.159.198.2 | 500"
-      - "WARP | 162.159.198.2 | 1701"
-      - "WARP | 162.159.198.2 | 4500"
-      - "WARP | 162.159.198.2 | 4443"
-      - "WARP | 162.159.198.2 | 8443"
-      - "WARP | 162.159.198.2 | 8095"
-      - "WARP | 162.159.199.1 | 443"
-      - "WARP | 162.159.199.1 | 500"
-      - "WARP | 162.159.199.1 | 1701"
-      - "WARP | 162.159.199.1 | 4500"
-      - "WARP | 162.159.199.1 | 4443"
-      - "WARP | 162.159.199.1 | 8443"
-      - "WARP | 162.159.199.1 | 8095"
-      - "WARP | 162.159.199.2 | 443"
-      - "WARP | 162.159.199.2 | 500"
-      - "WARP | 162.159.199.2 | 1701"
-      - "WARP | 162.159.199.2 | 4500"
-      - "WARP | 162.159.199.2 | 8443"
-      - "WARP | 162.159.199.2 | 8095"
-      - "WARP | 2606:4700:103::1 | 443"
-      - "WARP | 2606:4700:103::1 | 500"
-      - "WARP | 2606:4700:103::1 | 1701"
-      - "WARP | 2606:4700:103::1 | 4500"
-      - "WARP | 2606:4700:103::1 | 4443"
-      - "WARP | 2606:4700:103::1 | 8443"
-      - "WARP | 2606:4700:103::1 | 8095"
-      - "WARP | 2606:4700:103::2 | 443"
-      - "WARP | 2606:4700:103::2 | 500"
-      - "WARP | 2606:4700:103::2 | 1701"
-      - "WARP | 2606:4700:103::2 | 4500"
-      - "WARP | 2606:4700:103::2 | 4443"
-      - "WARP | 2606:4700:103::2 | 8443"
-      - "WARP | 2606:4700:103::2 | 8095"
-      - "WARP | 2606:4700:104::1 | 443"
-      - "WARP | 2606:4700:104::1 | 500"
-      - "WARP | 2606:4700:104::1 | 1701"
-      - "WARP | 2606:4700:104::1 | 4500"
-      - "WARP | 2606:4700:104::1 | 4443"
-      - "WARP | 2606:4700:104::1 | 8443"
-      - "WARP | 2606:4700:104::1 | 8095"
-      - "WARP | 2606:4700:104::2 | 443"
-      - "WARP | 2606:4700:104::2 | 500"
-      - "WARP | 2606:4700:104::2 | 1701"
-      - "WARP | 2606:4700:104::2 | 4500"
-      - "WARP | 2606:4700:104::2 | 4443"
-      - "WARP | 2606:4700:104::2 | 8443"
-      - "WARP | 2606:4700:104::2 | 8095"
-  - name: 自动选择
+  - name: "入口 162.159.198.1 最快端口"
     type: url-test
     url: https://cloudflare.com/cdn-cgi/trace
     interval: 300
-    tolerance: 30
+    tolerance: 50
+    timeout: 3000
     lazy: true
     proxies:
-      - "WARP | 162.159.199.2 | 4443"
-      - "WARP | 162.159.198.1 | 443"
-      - "WARP | 162.159.198.1 | 500"
-      - "WARP | 162.159.198.1 | 1701"
-      - "WARP | 162.159.198.1 | 4500"
-      - "WARP | 162.159.198.1 | 4443"
-      - "WARP | 162.159.198.1 | 8443"
-      - "WARP | 162.159.198.1 | 8095"
-      - "WARP | 162.159.198.2 | 443"
-      - "WARP | 162.159.198.2 | 500"
-      - "WARP | 162.159.198.2 | 1701"
-      - "WARP | 162.159.198.2 | 4500"
-      - "WARP | 162.159.198.2 | 4443"
-      - "WARP | 162.159.198.2 | 8443"
-      - "WARP | 162.159.198.2 | 8095"
-      - "WARP | 162.159.199.1 | 443"
-      - "WARP | 162.159.199.1 | 500"
-      - "WARP | 162.159.199.1 | 1701"
-      - "WARP | 162.159.199.1 | 4500"
-      - "WARP | 162.159.199.1 | 4443"
-      - "WARP | 162.159.199.1 | 8443"
-      - "WARP | 162.159.199.1 | 8095"
-      - "WARP | 162.159.199.2 | 443"
-      - "WARP | 162.159.199.2 | 500"
-      - "WARP | 162.159.199.2 | 1701"
-      - "WARP | 162.159.199.2 | 4500"
-      - "WARP | 162.159.199.2 | 8443"
-      - "WARP | 162.159.199.2 | 8095"
-      - "WARP | 2606:4700:103::1 | 443"
-      - "WARP | 2606:4700:103::1 | 500"
-      - "WARP | 2606:4700:103::1 | 1701"
-      - "WARP | 2606:4700:103::1 | 4500"
-      - "WARP | 2606:4700:103::1 | 4443"
-      - "WARP | 2606:4700:103::1 | 8443"
-      - "WARP | 2606:4700:103::1 | 8095"
-      - "WARP | 2606:4700:103::2 | 443"
-      - "WARP | 2606:4700:103::2 | 500"
-      - "WARP | 2606:4700:103::2 | 1701"
-      - "WARP | 2606:4700:103::2 | 4500"
-      - "WARP | 2606:4700:103::2 | 4443"
-      - "WARP | 2606:4700:103::2 | 8443"
-      - "WARP | 2606:4700:103::2 | 8095"
-      - "WARP | 2606:4700:104::1 | 443"
-      - "WARP | 2606:4700:104::1 | 500"
-      - "WARP | 2606:4700:104::1 | 1701"
-      - "WARP | 2606:4700:104::1 | 4500"
-      - "WARP | 2606:4700:104::1 | 4443"
-      - "WARP | 2606:4700:104::1 | 8443"
-      - "WARP | 2606:4700:104::1 | 8095"
-      - "WARP | 2606:4700:104::2 | 443"
-      - "WARP | 2606:4700:104::2 | 500"
-      - "WARP | 2606:4700:104::2 | 1701"
-      - "WARP | 2606:4700:104::2 | 4500"
-      - "WARP | 2606:4700:104::2 | 4443"
-      - "WARP | 2606:4700:104::2 | 8443"
-      - "WARP | 2606:4700:104::2 | 8095"
-  - name: 故障转移
+      - WARP | 162.159.198.1 | 443
+      - WARP | 162.159.198.1 | 500
+  - name: "入口 162.159.198.2 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 162.159.198.2 | 500
+      - WARP | 162.159.198.2 | 443
+  - name: "入口 162.159.199.1 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 162.159.199.1 | 443
+      - WARP | 162.159.199.1 | 500
+  - name: "入口 162.159.199.2 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 162.159.199.2 | 500
+      - WARP | 162.159.199.2 | 443
+  - name: "入口 2606:4700:103::1 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 2606:4700:103::1 | 443
+      - WARP | 2606:4700:103::1 | 500
+  - name: "入口 2606:4700:103::2 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 2606:4700:103::2 | 443
+  - name: "入口 2606:4700:104::1 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 2606:4700:104::1 | 443
+  - name: "入口 2606:4700:104::2 最快端口"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - WARP | 2606:4700:104::2 | 443
+  - name: "🚀 节点选择"
+    type: select
+    proxies:
+      - ♻️ 自动选择
+      - 🔄 故障转移
+      - ☑️ 手动切换
+      - DIRECT
+  - name: "♻️ 自动选择"
+    type: url-test
+    url: https://cloudflare.com/cdn-cgi/trace
+    interval: 300
+    tolerance: 50
+    timeout: 3000
+    lazy: true
+    proxies:
+      - 入口 162.159.198.1 最快端口
+      - 入口 162.159.198.2 最快端口
+      - 入口 162.159.199.1 最快端口
+      - 入口 162.159.199.2 最快端口
+      - 入口 2606:4700:103::1 最快端口
+      - 入口 2606:4700:103::2 最快端口
+      - 入口 2606:4700:104::1 最快端口
+      - 入口 2606:4700:104::2 最快端口
+  - name: "☑️ 手动切换"
+    type: select
+    proxies:
+      - WARP | 162.159.198.2 | 500
+      - WARP | 162.159.199.2 | 500
+      - WARP | 162.159.198.1 | 443
+      - WARP | 162.159.198.2 | 443
+      - WARP | 162.159.199.2 | 443
+      - WARP | 162.159.198.1 | 500
+      - WARP | 162.159.199.1 | 443
+      - WARP | 162.159.199.1 | 500
+      - WARP | 2606:4700:103::1 | 443
+      - WARP | 2606:4700:103::2 | 443
+      - WARP | 2606:4700:103::1 | 500
+      - WARP | 2606:4700:104::1 | 443
+      - WARP | 2606:4700:104::2 | 443
+  - name: "🔄 故障转移"
     type: fallback
     url: https://cloudflare.com/cdn-cgi/trace
     interval: 180
+    lazy: true
     proxies:
-      - "WARP | 162.159.199.2 | 4443"
-      - "WARP | 162.159.198.1 | 443"
-      - "WARP | 162.159.198.1 | 500"
-      - "WARP | 162.159.198.1 | 1701"
-      - "WARP | 162.159.198.1 | 4500"
-      - "WARP | 162.159.198.1 | 4443"
-      - "WARP | 162.159.198.1 | 8443"
-      - "WARP | 162.159.198.1 | 8095"
-      - "WARP | 162.159.198.2 | 443"
-      - "WARP | 162.159.198.2 | 500"
-      - "WARP | 162.159.198.2 | 1701"
-      - "WARP | 162.159.198.2 | 4500"
-      - "WARP | 162.159.198.2 | 4443"
-      - "WARP | 162.159.198.2 | 8443"
-      - "WARP | 162.159.198.2 | 8095"
-      - "WARP | 162.159.199.1 | 443"
-      - "WARP | 162.159.199.1 | 500"
-      - "WARP | 162.159.199.1 | 1701"
-      - "WARP | 162.159.199.1 | 4500"
-      - "WARP | 162.159.199.1 | 4443"
-      - "WARP | 162.159.199.1 | 8443"
-      - "WARP | 162.159.199.1 | 8095"
-      - "WARP | 162.159.199.2 | 443"
-      - "WARP | 162.159.199.2 | 500"
-      - "WARP | 162.159.199.2 | 1701"
-      - "WARP | 162.159.199.2 | 4500"
-      - "WARP | 162.159.199.2 | 8443"
-      - "WARP | 162.159.199.2 | 8095"
-      - "WARP | 2606:4700:103::1 | 443"
-      - "WARP | 2606:4700:103::1 | 500"
-      - "WARP | 2606:4700:103::1 | 1701"
-      - "WARP | 2606:4700:103::1 | 4500"
-      - "WARP | 2606:4700:103::1 | 4443"
-      - "WARP | 2606:4700:103::1 | 8443"
-      - "WARP | 2606:4700:103::1 | 8095"
-      - "WARP | 2606:4700:103::2 | 443"
-      - "WARP | 2606:4700:103::2 | 500"
-      - "WARP | 2606:4700:103::2 | 1701"
-      - "WARP | 2606:4700:103::2 | 4500"
-      - "WARP | 2606:4700:103::2 | 4443"
-      - "WARP | 2606:4700:103::2 | 8443"
-      - "WARP | 2606:4700:103::2 | 8095"
-      - "WARP | 2606:4700:104::1 | 443"
-      - "WARP | 2606:4700:104::1 | 500"
-      - "WARP | 2606:4700:104::1 | 1701"
-      - "WARP | 2606:4700:104::1 | 4500"
-      - "WARP | 2606:4700:104::1 | 4443"
-      - "WARP | 2606:4700:104::1 | 8443"
-      - "WARP | 2606:4700:104::1 | 8095"
-      - "WARP | 2606:4700:104::2 | 443"
-      - "WARP | 2606:4700:104::2 | 500"
-      - "WARP | 2606:4700:104::2 | 1701"
-      - "WARP | 2606:4700:104::2 | 4500"
-      - "WARP | 2606:4700:104::2 | 4443"
-      - "WARP | 2606:4700:104::2 | 8443"
-      - "WARP | 2606:4700:104::2 | 8095"
+      - WARP | 162.159.198.2 | 500
+      - WARP | 162.159.199.2 | 500
+      - WARP | 162.159.198.1 | 443
+      - WARP | 162.159.198.2 | 443
+      - WARP | 162.159.199.2 | 443
+      - WARP | 162.159.198.1 | 500
+      - WARP | 162.159.199.1 | 443
+      - WARP | 162.159.199.1 | 500
+      - WARP | 2606:4700:103::1 | 443
+      - WARP | 2606:4700:103::2 | 443
+      - WARP | 2606:4700:103::1 | 500
+      - WARP | 2606:4700:104::1 | 443
+      - WARP | 2606:4700:104::2 | 443
+  - name: "🤖 AI服务"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - DIRECT
+  - name: "📹 油管视频"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - 🔄 故障转移
+  - name: "🎥 奈飞视频"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - 🔄 故障转移
+  - name: "🌍 国外媒体"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - 🎯 全球直连
+  - name: "📲 电报信息"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - ♻️ 自动选择
+      - 🎯 全球直连
+  - name: "Ⓜ️ 微软服务"
+    type: select
+    proxies:
+      - 🎯 全球直连
+      - 🚀 节点选择
+      - ♻️ 自动选择
+  - name: "🍎 苹果服务"
+    type: select
+    proxies:
+      - 🎯 全球直连
+      - 🚀 节点选择
+      - ♻️ 自动选择
+  - name: "🎯 全球直连"
+    type: select
+    proxies:
+      - DIRECT
+      - 🚀 节点选择
+      - ♻️ 自动选择
+  - name: "🛑 全球拦截"
+    type: select
+    proxies:
+      - REJECT
+      - DIRECT
+  - name: "🍃 应用净化"
+    type: select
+    proxies:
+      - REJECT
+      - DIRECT
+  - name: "🐟 漏网之鱼"
+    type: select
+    proxies:
+      - 🚀 节点选择
+      - 🎯 全球直连
 
 rule-providers:
   private: {type: http, behavior: domain, format: mrs, url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/private.mrs", interval: 86400}
@@ -1142,14 +495,53 @@ rule-providers:
   github: {type: http, behavior: domain, format: mrs, url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/github.mrs", interval: 86400}
   microsoft: {type: http, behavior: domain, format: mrs, url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/microsoft.mrs", interval: 86400}
   apple: {type: http, behavior: domain, format: mrs, url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/apple.mrs", interval: 86400}
+  acl_ad: {type: http, behavior: domain, format: text, url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/BanAD.list", interval: 86400}
+  acl_ai: {type: http, behavior: domain, format: text, url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/Ruleset/OpenAi.list", interval: 86400}
+  acl_media: {type: http, behavior: domain, format: text, url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/ProxyMedia.list", interval: 86400}
+  acl_lan: {type: http, behavior: domain, format: text, url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/LocalAreaNetwork.list", interval: 86400}
+  acl_cn: {type: http, behavior: domain, format: text, url: "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash/ChinaDomain.list", interval: 86400}
 
 rules:
-  - RULE-SET,private,DIRECT
-  - RULE-SET,cn,DIRECT
-  - RULE-SET,google,节点选择
-  - RULE-SET,youtube,节点选择
-  - RULE-SET,telegram,节点选择
-  - RULE-SET,github,节点选择
-  - RULE-SET,microsoft,节点选择
-  - RULE-SET,apple,节点选择
-  - MATCH,节点选择
+  - DOMAIN-SUFFIX,chatgpt.com,🤖 AI服务
+  - DOMAIN-SUFFIX,openai.com,🤖 AI服务
+  - DOMAIN-SUFFIX,oaistatic.com,🤖 AI服务
+  - DOMAIN-SUFFIX,oaiusercontent.com,🤖 AI服务
+  - DOMAIN-SUFFIX,anthropic.com,🤖 AI服务
+  - DOMAIN-SUFFIX,claude.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,claudeusercontent.com,🤖 AI服务
+  - DOMAIN-SUFFIX,gemini.google.com,🤖 AI服务
+  - DOMAIN-SUFFIX,aistudio.google.com,🤖 AI服务
+  - DOMAIN-SUFFIX,generativelanguage.googleapis.com,🤖 AI服务
+  - DOMAIN-SUFFIX,notebooklm.google.com,🤖 AI服务
+  - DOMAIN-SUFFIX,x.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,grok.com,🤖 AI服务
+  - DOMAIN-SUFFIX,perplexity.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,mistral.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,cohere.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,groq.com,🤖 AI服务
+  - DOMAIN-SUFFIX,openrouter.ai,🤖 AI服务
+  - DOMAIN-SUFFIX,cursor.com,🤖 AI服务
+  - DOMAIN-SUFFIX,windsurf.com,🤖 AI服务
+  - DOMAIN-SUFFIX,deepseek.com,🤖 AI服务
+  - DOMAIN-SUFFIX,kimi.com,🤖 AI服务
+  - DOMAIN-SUFFIX,zhipuai.cn,🤖 AI服务
+  - DOMAIN-SUFFIX,dashscope.aliyuncs.com,🤖 AI服务
+  - DOMAIN-SUFFIX,huggingface.co,🤖 AI服务
+  - DOMAIN-SUFFIX,replicate.com,🤖 AI服务
+  - RULE-SET,acl_lan,🎯 全球直连
+  - RULE-SET,private,🎯 全球直连
+  - RULE-SET,cn,🎯 全球直连
+  - RULE-SET,acl_cn,🎯 全球直连
+  - RULE-SET,acl_ad,🛑 全球拦截
+  - RULE-SET,acl_ai,🤖 AI服务
+  - RULE-SET,youtube,📹 油管视频
+  - RULE-SET,telegram,📲 电报信息
+  - RULE-SET,github,🚀 节点选择
+  - RULE-SET,google,🚀 节点选择
+  - RULE-SET,microsoft,Ⓜ️ 微软服务
+  - RULE-SET,apple,🍎 苹果服务
+  - RULE-SET,acl_media,🌍 国外媒体
+  - GEOIP,LAN,🎯 全球直连,no-resolve
+  - GEOIP,CN,🎯 全球直连,no-resolve
+  - MATCH,🐟 漏网之鱼
+
