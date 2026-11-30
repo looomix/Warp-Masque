@@ -1,0 +1,14 @@
+[
+  {
+    "checkedAt": "2026-11-30T10:44:09Z",
+    "total": 13,
+    "verified": 8,
+    "published": 13,
+    "tiers": {
+      "tunnel": 0,
+      "quic": 8,
+      "tls": 0,
+      "quic_only": 0
+    }
+  }
+]

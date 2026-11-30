@@ -1,15 +1,23 @@
 {
-  "generatedAt": "2026-11-25T04:48:44Z",
-  "generatedAtLocal": "2026-11-25 12:48:44",
-  "nodes": 56,
-  "verified": 28,
-  "unverified": 28,
+  "generatedAt": "2026-11-30T10:44:09Z",
+  "generatedAtLocal": "2026-11-30 18:44:09",
+  "nodes": 13,
+  "verified": 8,
+  "unverified": 5,
   "dropped": 0,
   "probed": true,
+  "subscriptionPath": "configs/sub-85acb2ef89d425bffc50b73a241da9e3.yaml",
+  "token": "85acb2ef89d425bffc50b73a241da9e3",
   "bestEndpoint": {
-    "server": "162.159.199.2",
-    "port": 4443,
-    "latencyMs": 1
+    "server": "162.159.198.2",
+    "port": 500,
+    "latencyMs": 6
   },
-  "kernel": "masque 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type"
+  "tunnel": {
+    "enabled": false
+  },
+  "transport": "h3",
+  "kernel": "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type",
+  "testUrl": "https://cloudflare.com/cdn-cgi/trace",
+  "cc": "bbr"
 }
