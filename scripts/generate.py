@@ -6,7 +6,7 @@ Usage:
 
 输出（位于 <outdir>）:
     warp-masque.yaml             Mihomo / Clash.Meta MASQUE 订阅
-    warp-masque.sing-box.json    sing-box 原生配置
+    warp-masque.sing-box.json    sing-box 原生配置（另存 sub-<token>.sing-box.json）
     warp-masque-links.txt        masque:// 分享链接
     health.json / health-history.json  端点探测报告与历史
     meta.json                    生成时间 / 统计 / 订阅路径
@@ -311,7 +311,7 @@ def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
     return nodes, v6_unroutable
 
 
-def apply_verification(nodes, verification):
+def apply_verification(nodes, verification, max_latency=None):
     if not verification:
         return nodes, 0, 0
     ok_map = {"%s:%s" % (v.get("server"), v.get("port")): v
@@ -322,10 +322,14 @@ def apply_verification(nodes, verification):
         if not hit:
             continue
         if hit.get("ok"):
+            latency = hit.get("latencyMs", node.get("latencyMs"))
             node["tier"] = "tunnel"
             node["verified"] = True
             node["tunnelVerified"] = True
-            node["latencyMs"] = hit.get("latencyMs", node.get("latencyMs"))
+            node["latencyMs"] = latency
+            # 真实握手通过时覆盖“已知坏段/未测速”等启发式结论
+            node["kept"] = max_latency is None or latency is None or latency <= max_latency
+            node["reason"] = None if node["kept"] else "隧道验证延迟超阈值"
             passed += 1
         else:
             node["tier"] = "tunnel_failed"
@@ -381,7 +385,7 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
 
 # --------------------------------------------------------------- outputs ---
 
-def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy):
+def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr"):
     ipv6_line = "\n    ipv6: %s" % cfg["ipv6"] if cfg.get("ipv6") else ""
     chain_line = "\n    dialer-proxy: 链式出口" if chain_proxy else ""
     return (
@@ -397,11 +401,11 @@ def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy):
         '    mtu: %d\n'
         '    udp: true\n'
         '    remote-dns-resolve: true\n'
-        '    congestion-controller: bbr\n'
+        '    congestion-controller: %s\n'
         '    dns: [ 1.1.1.1, 8.8.8.8 ]\n'
         '    sni: %s%s'
     ) % (name, name, q(server), port, cfg["privateKey"], cfg["publicKey"],
-         cfg["ipv4"], ipv6_line, mtu, sni, chain_line)
+         cfg["ipv4"], ipv6_line, mtu, cc, sni, chain_line)
 
 
 def masque_link(name, server, port, cfg, sni):
@@ -419,7 +423,7 @@ def masque_link(name, server, port, cfg, sni):
     return "masque://%s:%d?%s#%s" % (host, port, params, enc(name))
 
 
-def build_groups(names, by_server, chain_proxy):
+def build_groups(names, by_server, chain_proxy, test_url=TEST_URL):
     """按入口 IP 分层：每个入口选最快端口，自动选择只在入口组之间竞速。"""
     ind = lambda values, n=6: "\n".join(" " * n + "- %s" % value for value in values)
     entry_names = []
@@ -430,7 +434,7 @@ def build_groups(names, by_server, chain_proxy):
         blocks.append(
             "  - name: %s\n    type: url-test\n    url: %s\n"
             "    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n%s"
-            % (q(gname), TEST_URL, ind(by_server[server]))
+            % (q(gname), test_url, ind(by_server[server]))
         )
     service_groups = [
         ("🤖 AI服务", ["🚀 节点选择", "♻️ 自动选择", "DIRECT"]),
@@ -457,9 +461,9 @@ def build_groups(names, by_server, chain_proxy):
         kind = "url-test" if gname == "♻️ 自动选择" else "fallback" if gname == "🔄 故障转移" else "select"
         extra = ""
         if kind == "url-test":
-            extra = "\n    url: %s\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true" % TEST_URL
+            extra = "\n    url: %s\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true" % test_url
         elif kind == "fallback":
-            extra = "\n    url: %s\n    interval: 180\n    lazy: true" % TEST_URL
+            extra = "\n    url: %s\n    interval: 180\n    lazy: true" % test_url
         blocks.append("  - name: %s\n    type: %s%s\n    proxies:\n%s" %
                       (q(gname), kind, extra, ind(proxies)))
     return "\n".join(blocks)
@@ -502,16 +506,17 @@ def build_rules():
     return "\nrule-providers:\n%s\n\nrules:\n%s\n" % (providers, "\n".join(rules))
 
 
-def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6):
+def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6,
+                cc="bbr", test_url=TEST_URL):
     names = ["WARP | %s | %d" % (s, p) for s, p in selected]
     by_server = {}
     for name, (server, port) in zip(names, selected):
         by_server.setdefault(server, []).append(name)
     proxies = "\n\n".join(
-        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu, chain_proxy)
+        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu, chain_proxy, cc)
         for i, (name, (server, port)) in enumerate(zip(names, selected))
     )
-    groups = build_groups(names, by_server, chain_proxy)
+    groups = build_groups(names, by_server, chain_proxy, test_url)
     out = template
     for key, value in (
         ("__TIME__", local_stamp()), ("__BIND__", "127.0.0.1"),
@@ -523,7 +528,7 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6):
     return out
 
 
-def build_singbox(selected, cfg, snis, mtu, chain_proxy):
+def build_singbox(selected, cfg, snis, mtu, chain_proxy, test_url=TEST_URL):
     outbounds = []
     for i, (server, port) in enumerate(selected):
         outbound = {
@@ -540,7 +545,7 @@ def build_singbox(selected, cfg, snis, mtu, chain_proxy):
         outbounds.append(outbound)
     outbounds.append({"type": "urltest", "tag": "auto", "outbounds":
                       ["warp-%d" % i for i in range(len(selected))],
-                      "url": TEST_URL, "interval": "5m", "tolerance": 50})
+                      "url": test_url, "interval": "5m", "tolerance": 50})
     outbounds.append({"type": "selector", "tag": "proxy",
                       "outbounds": ["auto"] + ["warp-%d" % i for i in range(len(selected))] + ["direct"]})
     outbounds.append({"type": "direct", "tag": "direct"})
@@ -586,6 +591,9 @@ def main():
     parser.add_argument("--endpoints", default=DEFAULT_ENDPOINTS, help="端点池 JSON")
     parser.add_argument("--template", default=DEFAULT_TEMPLATE, help="YAML 基础模板")
     parser.add_argument("--no-probe", action="store_true", help="跳过端点测速")
+    parser.add_argument("--test-url", default=TEST_URL, help="url-test / 隧道探测地址")
+    parser.add_argument("--cc", choices=("bbr", "cubic", "reno"), default="bbr",
+                        help="MASQUE 拥塞控制算法")
     parser.add_argument("--max-latency", type=int, default=1200)
     parser.add_argument("--timeout", type=float, default=1.6)
     parser.add_argument("--top", type=int, default=0, help="只保留最快的前 N 个节点")
@@ -644,7 +652,8 @@ def main():
         nodes, v6_unroutable = classify(results, args.max_latency, has_ipv6, ep,
                                         args.keep_known_bad)
         if verification:
-            nodes, tunnel["passed"], tunnel["failed"] = apply_verification(nodes, verification)
+            nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
+                nodes, verification, args.max_latency)
 
     kept = [(n["server"], n["port"]) for n in nodes if n["kept"]]
     selected = kept or candidates
@@ -658,7 +667,8 @@ def main():
                       "unverified": "未测速"}.get(node.get("tier"), "已验证")
             node["publishedNote"] = ("%s · %sms" % (prefix, latency)) if latency else prefix
 
-    yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6)
+    yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6,
+                            args.cc, args.test_url)
     links_text = "\n".join(
         masque_link("WARP | %s | %d" % (s, p), s, p, cfg, snis[i % len(snis)])
         for i, (s, p) in enumerate(selected)
@@ -675,8 +685,11 @@ def main():
         handle.write(yaml_text)
     with open(os.path.join(outdir, "warp-masque-links.txt"), "w", encoding="utf-8") as handle:
         handle.write(links_text)
+    singbox_text = build_singbox(selected, cfg, snis, args.mtu, chain, args.test_url)
     with open(os.path.join(outdir, "warp-masque.sing-box.json"), "w", encoding="utf-8") as handle:
-        handle.write(build_singbox(selected, cfg, snis, args.mtu, chain))
+        handle.write(singbox_text)
+    with open(os.path.join(outdir, "sub-%s.sing-box.json" % token), "w", encoding="utf-8") as handle:
+        handle.write(singbox_text)
     with open(os.path.join(outdir, "health.json"), "w", encoding="utf-8") as handle:
         json.dump(health, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
@@ -691,6 +704,7 @@ def main():
     write_json(history_path, history[:30])
     write_json(os.path.join(outdir, "subscription.json"), {
         "token": token, "path": "configs/sub-%s.yaml" % token,
+        "singboxPath": "configs/sub-%s.sing-box.json" % token,
         "generatedAt": utc_stamp(), "rotatable": True,
         "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。",
     })
@@ -705,11 +719,12 @@ def main():
         "bestEndpoint": {"server": best["server"], "port": best["port"],
                          "latencyMs": best["latencyMs"]} if best else None,
         "tunnel": tunnel, "transport": args.transport, "kernel": KERNEL_HINT,
+        "testUrl": args.test_url, "cc": args.cc,
     }
     write_json(os.path.join(outdir, "meta.json"), meta)
     print("生成 %d 个 MASQUE 节点 -> %s" % (len(selected), outdir))
     print("订阅路径: %s" % meta["subscriptionPath"])
-    print("输出: warp-masque.yaml / sub-<token>.yaml / sing-box.json / links.txt / health.json / meta.json")
+    print("输出: warp-masque.yaml / sub-<token>.yaml / sub-<token>.sing-box.json / links.txt / health.json / meta.json")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ npx wrangler deploy
 首次打开 Worker 域名会要求设置管理密码。进入管理页后：
 
 1. 在「回源配置」填入 Actions 发布到 Pages 的订阅地址，例如
-   `https://<owner>.github.io/<repo>/configs/sub-<token>.yaml`；
+   `https://<owner>.github.io/<repo>/configs/sub-<token>.yaml`；若该地址额外需要 Basic Auth，勾选选项并填写用户名/密码，这两项只存 KV，不会出现在订阅链接里；
 2. 保存后页面上会显示形如 `https://<worker>/sub?token=<token>` 的订阅链接；
 3. 把这条链接导入 Clash / Mihomo 即可。
 

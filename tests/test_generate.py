@@ -79,6 +79,31 @@ def test_verification_applied(ep):
     assert result[0]["tier"] == "tunnel_failed"
 
 
+def test_verification_overrides_known_bad(ep):
+    raw = [{"server": "162.159.194.1", "port": 443, "family": "v4", "ok": True,
+            "latencyMs": 900, "method": "quic", "tier": "quic", "error": None,
+            "unroutable": False}]
+    nodes, _ = g.classify(raw, 1200, True, ep)
+    assert nodes[0]["kept"] is False
+    verification = {"nodes": [{"server": "162.159.194.1", "port": 443,
+                               "ok": True, "latencyMs": 120}]}
+    result, passed, failed = g.apply_verification(nodes, verification, 1200)
+    assert (passed, failed) == (1, 0)
+    assert result[0]["kept"] is True
+    assert result[0]["tier"] == "tunnel"
+    assert result[0]["reason"] is None
+
+
+def test_test_url_and_cc_options(cfg):
+    block = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "cubic")
+    assert "congestion-controller: cubic" in block
+    data = json.loads(g.build_singbox(
+        [("1.2.3.4", 443)], cfg, ["sni.example"], 1280, [],
+        "https://example.com/generate_204"))
+    auto = next(o for o in data["outbounds"] if o["tag"] == "auto")
+    assert auto["url"] == "https://example.com/generate_204"
+
+
 def test_proxy_block_ipv6_quoted(cfg):
     block = g.proxy_block("n", "2606:4700:103::1", 443, cfg, "sni.example", 1280, [])
     assert "server: \"2606:4700:103::1\"" in block

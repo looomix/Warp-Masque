@@ -49,6 +49,34 @@ on:
         description: 二级代理 URL（逗号分隔，http:// 或 socks5://；留空直连）
         required: false
         default: ''
+      mtu:
+        description: MASQUE MTU（稳定 1280 / 速度 1400）
+        required: false
+        default: '1280'
+      cc:
+        description: MASQUE 拥塞控制算法
+        type: choice
+        required: false
+        default: bbr
+        options: [bbr, cubic, reno]
+      test_url:
+        description: url-test / 隧道探测地址
+        required: false
+        default: 'https://cloudflare.com/cdn-cgi/trace'
+      custom_endpoint:
+        description: 自定义附加 Endpoint（逗号分隔）
+        required: false
+        default: ''
+      no_ipv6:
+        description: 不生成 IPv6 节点
+        type: boolean
+        required: false
+        default: false
+      keep_known_bad:
+        description: 保留 endpoints.json 中“回包但握手失败”网段（不建议）
+        type: boolean
+        required: false
+        default: false
       rotate_token:
         description: 轮换订阅 token（旧订阅链接立即失效）
         type: boolean
@@ -150,22 +178,41 @@ jobs:
           H2_POOL: ${{ inputs.h2_pool }}
           SNI_POOL: ${{ inputs.sni_pool }}
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
+          MTU: ${{ inputs.mtu || '1280' }}
+          CC: ${{ inputs.cc || 'bbr' }}
+          TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
+          CUSTOM_ENDPOINT: ${{ inputs.custom_endpoint }}
+          NO_IPV6: ${{ inputs.no_ipv6 }}
+          KEEP_KNOWN_BAD: ${{ inputs.keep_known_bad }}
           ROTATE_TOKEN: ${{ inputs.rotate_token }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY")
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL")
           [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
+          [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
+          [ "${KEEP_KNOWN_BAD:-false}" = "true" ] && ARGS+=(--keep-known-bad)
           [ "${ROTATE_TOKEN:-false}" = "true" ] && ARGS+=(--rotate-token)
+          if [ -n "${CUSTOM_ENDPOINT:-}" ]; then
+            IFS=',' read -ra CUSTOMS <<< "$CUSTOM_ENDPOINT"
+            for endpoint in "${CUSTOMS[@]}"; do
+              [ -n "$endpoint" ] && ARGS+=(--custom-endpoint "$endpoint")
+            done
+          fi
           echo "OLD_TOKEN=$(python3 -c 'import json;print((json.load(open("configs/subscription.json")) if __import__("os").path.exists("configs/subscription.json") else {}).get("token",""))')" >> "$GITHUB_ENV"
           python3 scripts/generate.py config.json dist "${ARGS[@]}"
 
       - name: 真实隧道握手验证（可选）
         if: ${{ inputs.verify_tunnel == true && inputs.probe != false }}
         shell: bash
+        env:
+          MTU: ${{ inputs.mtu || '1280' }}
+          SNI_POOL: ${{ inputs.sni_pool }}
+          TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
         run: |
           set -euo pipefail
-          python3 scripts/verify_tunnel.py config.json dist/health.json dist/verification.json --mihomo ./mihomo --workers 4 --timeout 8
+          python3 scripts/verify_tunnel.py config.json dist/health.json dist/verification.json \
+            --mihomo ./mihomo --workers 4 --timeout 8 --mtu "$MTU" --sni-pool "$SNI_POOL" --test-url "$TEST_URL"
           python3 - <<'PY'
           import json
           v = json.load(open('dist/verification.json'))
@@ -184,10 +231,24 @@ jobs:
           H2_POOL: ${{ inputs.h2_pool }}
           SNI_POOL: ${{ inputs.sni_pool }}
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
+          MTU: ${{ inputs.mtu || '1280' }}
+          CC: ${{ inputs.cc || 'bbr' }}
+          TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
+          CUSTOM_ENDPOINT: ${{ inputs.custom_endpoint }}
+          NO_IPV6: ${{ inputs.no_ipv6 }}
+          KEEP_KNOWN_BAD: ${{ inputs.keep_known_bad }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --verification-file dist/verification.json)
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --verification-file dist/verification.json)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
+          [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
+          [ "${KEEP_KNOWN_BAD:-false}" = "true" ] && ARGS+=(--keep-known-bad)
+          if [ -n "${CUSTOM_ENDPOINT:-}" ]; then
+            IFS=',' read -ra CUSTOMS <<< "$CUSTOM_ENDPOINT"
+            for endpoint in "${CUSTOMS[@]}"; do
+              [ -n "$endpoint" ] && ARGS+=(--custom-endpoint "$endpoint")
+            done
+          fi
           # token 从第一轮结果继承，避免二次生成时再随机一次
           TOKEN=$(python3 -c 'import json;print(json.load(open("dist/subscription.json"))["token"])')
           ARGS+=(--sub-token "$TOKEN")
@@ -199,7 +260,14 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet pyyaml
           python3 scripts/validate.py dist/warp-masque.yaml
-          python3 -c 'import json;json.load(open("dist/warp-masque.sing-box.json"));print("sing-box JSON 校验通过")'
+          python3 - <<'PY'
+          import glob, json
+          files = ['dist/warp-masque.sing-box.json'] + sorted(glob.glob('dist/sub-*.sing-box.json'))
+          for path in files:
+              with open(path, encoding='utf-8') as handle:
+                  json.load(handle)
+          print('sing-box JSON 校验通过:', ', '.join(files))
+          PY
 
       - name: 用 mihomo Alpha 真实加载校验
         shell: bash
@@ -217,12 +285,12 @@ jobs:
           mkdir -p configs
           cp config.json configs/usque-config.json
           cp dist/warp-masque-links.txt dist/warp-masque.sing-box.json dist/health.json dist/health-history.json dist/meta.json dist/subscription.json configs/
-          cp dist/sub-*.yaml configs/
+          cp dist/sub-*.yaml dist/sub-*.sing-box.json configs/
           if [ "${LEGACY_PATH:-false}" = "true" ]; then cp dist/warp-masque.yaml configs/warp-masque.yaml; fi
           # 轮换 token 后删除旧路径，避免旧链接继续可用
           if [ -n "${OLD_TOKEN:-}" ] && [ "$OLD_TOKEN" != "$(python3 -c 'import json;print(json.load(open("configs/subscription.json"))["token"])')" ]; then
-            rm -f "configs/sub-${OLD_TOKEN}.yaml"
-            echo "旧订阅路径 configs/sub-${OLD_TOKEN}.yaml 已删除"
+            rm -f "configs/sub-${OLD_TOKEN}.yaml" "configs/sub-${OLD_TOKEN}.sing-box.json"
+            echo "旧订阅路径 configs/sub-${OLD_TOKEN}.yaml 与 sing-box JSON 已删除"
           fi
           python3 - <<'PY'
           import json
