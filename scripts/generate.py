@@ -385,9 +385,10 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
 
 # --------------------------------------------------------------- outputs ---
 
-def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr"):
+def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr", network="h3"):
     ipv6_line = "\n    ipv6: %s" % cfg["ipv6"] if cfg.get("ipv6") else ""
     chain_line = "\n    dialer-proxy: 链式出口" if chain_proxy else ""
+    network_line = "\n    network: h2" if network == "h2" else ""
     return (
         '  # %s\n'
         '  - name: "%s"\n'
@@ -403,9 +404,9 @@ def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr"):
         '    remote-dns-resolve: true\n'
         '    congestion-controller: %s\n'
         '    dns: [ 1.1.1.1, 8.8.8.8 ]\n'
-        '    sni: %s%s'
+        '    sni: %s%s%s'
     ) % (name, name, q(server), port, cfg["privateKey"], cfg["publicKey"],
-         cfg["ipv4"], ipv6_line, mtu, cc, sni, chain_line)
+         cfg["ipv4"], ipv6_line, mtu, cc, sni, network_line, chain_line)
 
 
 def masque_link(name, server, port, cfg, sni):
@@ -507,13 +508,13 @@ def build_rules():
 
 
 def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6,
-                cc="bbr", test_url=TEST_URL):
+                cc="bbr", test_url=TEST_URL, network="h3"):
     names = ["WARP | %s | %d" % (s, p) for s, p in selected]
     by_server = {}
     for name, (server, port) in zip(names, selected):
         by_server.setdefault(server, []).append(name)
     proxies = "\n\n".join(
-        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu, chain_proxy, cc)
+        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu, chain_proxy, cc, network)
         for i, (name, (server, port)) in enumerate(zip(names, selected))
     )
     groups = build_groups(names, by_server, chain_proxy, test_url)
@@ -668,7 +669,7 @@ def main():
             node["publishedNote"] = ("%s · %sms" % (prefix, latency)) if latency else prefix
 
     yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6,
-                            args.cc, args.test_url)
+                            args.cc, args.test_url, args.transport)
     links_text = "\n".join(
         masque_link("WARP | %s | %d" % (s, p), s, p, cfg, snis[i % len(snis)])
         for i, (s, p) in enumerate(selected)
