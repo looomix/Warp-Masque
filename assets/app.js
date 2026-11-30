@@ -20,49 +20,79 @@
   const REPO = repoInfo();
   const PAGES_BASE = `https://${REPO.owner}.github.io/${REPO.repo}`;
   const RAW_BASE = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.repo}/main`;
-  const SUB_URL = `${PAGES_BASE}/configs/warp-masque.yaml`;
-  const MIRROR_URL = `https://gh-proxy.com/${RAW_BASE}/configs/warp-masque.yaml`;
-  const IMPORT_URL = `clash://install-config?url=${encodeURIComponent(MIRROR_URL)}`;
+  const JSD_BASE = `https://cdn.jsdelivr.net/gh/${REPO.owner}/${REPO.repo}@main`;
   const ACTIONS_URL = `https://github.com/${REPO.owner}/${REPO.repo}/actions/workflows/generate-warp.yml`;
   const REPO_URL = `https://github.com/${REPO.owner}/${REPO.repo}`;
-
   const TRACE_URL = "https://cloudflare.com/cdn-cgi/trace";
   const AUTO_CLEAR_MS = 60_000;
   const KERNEL_HINT = "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha），稳定版会报 unknown proxy type";
-
+  const TEST_URL = "https://cloudflare.com/cdn-cgi/trace";
   const LS_ACCOUNT = "warpgen.hide.account.v1";
   const LS_ADDR = "warpgen.hide.addr.v1";
+  const LS_LIBRARY = "warpgen.accounts.v1";
+  const LS_LIBRARY_SELECTED = "warpgen.account.selected.v1";
+  const LS_WIZARD = "warpgen.wizard.v1";
+  const LS_VERSION_MUTE = "warpgen.version.mute.v1";
+  const AI_DOMAINS = [
+    "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com",
+    "anthropic.com", "claude.ai", "claudeusercontent.com",
+    "gemini.google.com", "aistudio.google.com", "x.ai", "grok.com",
+    "perplexity.ai", "mistral.ai", "deepseek.com", "kimi.com", "zhipuai.cn",
+    "huggingface.co", "replicate.com",
+  ];
+  const FALLBACK_ENDPOINTS = {
+    v4: ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"],
+    v6: ["2606:4700:103::1", "2606:4700:103::2", "2606:4700:104::1", "2606:4700:104::2"],
+    ports: [443, 500, 1701, 4500, 4443, 8443, 8095],
+    h2_ports: [443, 8443, 2053, 2096, 2087, 2083],
+    known_bad_segments: ["162.159.194", "162.159.196", "162.159.197", "162.159.204", "2606:4700:102", "2606:4700:105"],
+    sni_candidates: ["www.cloudflareaccess.com", "speed.cloudflare.com", "zt-masque.cloudflareclient.com"],
+  };
 
   const state = {
     account: null,
     canonicalYaml: "",
     manualOverride: false,
-    outputs: { yaml: "", links: "" },
+    outputs: { yaml: "", links: "", singbox: "" },
     tab: "yaml",
     health: null,
+    healthHistory: [],
     meta: null,
+    subscription: null,
+    endpoints: FALLBACK_ENDPOINTS,
+    templateSource: "内嵌模板",
+    urlSource: "configs/warp-masque.yaml",
+    wizard: { generate: false, subscribe: false, check: false },
   };
   let clearTimer = null;
   let clearDeadline = 0;
   let started = false;
 
   const pemBody = (value) => String(value || "").replace(/-----BEGIN PUBLIC KEY-----|-----END PUBLIC KEY-----/g, "").replace(/\s/g, "");
+  const q = (value) => {
+    const text = String(value);
+    return /[: ]/.test(text) ? `"${text.replace(/"/g, '\\"')}"` : text;
+  };
 
   /* -------------------------------------------------------------- 本地记忆 --- */
 
   function flag(key) {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
+    try { return localStorage.getItem(key) === "1"; } catch { return false; }
   }
-
   function setFlag(key, on) {
     try {
       if (on) localStorage.setItem(key, "1");
       else localStorage.removeItem(key);
-    } catch { /* 隐私模式下忽略 */ }
+    } catch { /* 隐私模式忽略 */ }
+  }
+  function readStore(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch { return fallback; }
+  }
+  function writeStore(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 忽略 */ }
   }
 
   /* -------------------------------------------------------------- 基础工具 --- */
@@ -74,22 +104,19 @@
     clearTimeout(toast.timer);
     toast.timer = setTimeout(() => el.classList.remove("show"), 4500);
   }
-
   function status(message, error = false) {
     const el = $("#accountStatus");
     el.textContent = message;
     el.style.color = error ? "#fda4af" : "";
   }
-
   function fmtLocal(value) {
     if (!value) return "—";
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return String(value);
     return date.toLocaleString("zh-CN", { hour12: false });
   }
-
-  async function fetchText(path, timeout = 9000) {
-    const targets = path.includes("://") ? [path] : [path, `${RAW_BASE}/${path}`];
+  async function fetchText(path, timeout = 9000, extraTargets = []) {
+    const targets = path.includes("://") ? [path, ...extraTargets] : [path, `${RAW_BASE}/${path}`, `${JSD_BASE}/${path}`, ...extraTargets];
     for (const target of targets) {
       try {
         const controller = new AbortController();
@@ -103,189 +130,307 @@
     }
     return null;
   }
-
-  async function fetchJson(path) {
-    const text = await fetchText(path);
+  async function fetchJson(path, extraTargets = []) {
+    const text = await fetchText(path, 9000, extraTargets);
     if (!text) return null;
-    try {
-      return JSON.parse(text);
-    } catch {
-      return null;
-    }
+    try { return JSON.parse(text); } catch { return null; }
   }
 
-  /* ------------------------------------------------------ 地址栏 / 清空逻辑 --- */
+  /* ---------------------------------------------------------- 订阅地址 --- */
 
+  function subPath() {
+    return (state.subscription && state.subscription.path) || "configs/warp-masque.yaml";
+  }
+  function subUrl() { return `${PAGES_BASE}/${subPath()}`; }
+  function mirrorUrl() { return `https://gh-proxy.com/${RAW_BASE}/${subPath()}`; }
+  function importUrl() { return `clash://install-config?url=${encodeURIComponent(mirrorUrl())}`; }
+  function singboxUrl() { return `${PAGES_BASE}/${subPath().replace(/\.yaml$/, ".sing-box.json")}`; }
   function fillAddresses() {
-    $("#subRemote").value = SUB_URL;
-    $("#subMirror").value = MIRROR_URL;
-    $("#clashImport").value = IMPORT_URL;
-    ["#copyRemote", "#copyMirror", "#copyImport"].forEach((id) => { $(id).disabled = false; });
+    $("#subRemote").value = subUrl();
+    $("#subMirror").value = mirrorUrl();
+    $("#clashImport").value = importUrl();
+    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
+      if ($(id)) $(id).disabled = false;
+    });
   }
-
   function blankAddresses() {
     ["#subRemote", "#subMirror", "#clashImport"].forEach((id) => { $(id).value = ""; });
-    ["#copyRemote", "#copyMirror", "#copyImport"].forEach((id) => { $(id).disabled = true; });
+    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
+      if ($(id)) $(id).disabled = true;
+    });
   }
-
   function syncClearButton() {
     const button = $("#clearNow");
     if (!button) return;
-    const cleared = flag(LS_ACCOUNT);
-    button.textContent = cleared ? "恢复生成信息" : "一键清空生成信息";
+    button.textContent = flag(LS_ACCOUNT) ? "恢复生成信息" : "一键清空生成信息";
   }
-
   function stopAutoClear() {
     clearTimeout(clearTimer);
     clearTimer = null;
     clearDeadline = 0;
+    const el = $("#clearCountdown");
+    if (el) el.textContent = "";
   }
-
-  /**
-   * 清空生成信息。
-   * manual = true：连同三条订阅地址一起清空，并写入 localStorage 标记，
-   *                下次打开页面保持空白（这正是旧版本缺失的一步）。
-   * manual = false：仅清空含私钥的账号 JSON 与输出区（60 秒自动清空用）。
-   */
   function clearGeneratedContent(manual = false) {
     stopAutoClear();
     state.account = null;
     state.canonicalYaml = "";
     state.manualOverride = false;
-    state.outputs = { yaml: "", links: "" };
+    state.outputs = { yaml: "", links: "", singbox: "" };
     $("#accountText").value = "";
     $("#result").hidden = true;
     $("#output").textContent = "";
-
     if (manual) {
       setFlag(LS_ACCOUNT, true);
       setFlag(LS_ADDR, true);
       blankAddresses();
       syncClearButton();
-      status("已清空账号 JSON 与三条订阅地址，并记住该操作：下次打开页面不会再自动载入。点“恢复生成信息”可重新载入。");
+      status("已清空账号 JSON、输出与订阅地址，并记住该操作。点“恢复生成信息”可重新载入。");
     } else {
-      status("页面敏感内容已自动清空（账号 JSON 与输出），订阅地址保留。需要时请重新生成或刷新页面。");
+      status("页面敏感内容已自动清空（账号 JSON 与输出），订阅地址保留。");
     }
   }
-
-  function isCleared() {
-    return flag(LS_ACCOUNT);
-  }
-
+  function isCleared() { return flag(LS_ACCOUNT); }
   function scheduleAutoClear() {
     stopAutoClear();
     clearDeadline = Date.now() + AUTO_CLEAR_MS;
-    clearTimer = setTimeout(() => clearGeneratedContent(false), AUTO_CLEAR_MS);
+    const tick = () => {
+      const left = Math.max(0, clearDeadline - Date.now());
+      const el = $("#clearCountdown");
+      if (el) el.textContent = left > 0 ? `敏感内容 ${Math.ceil(left / 1000)}s 后自动清空` : "";
+    };
+    tick();
+    clearTimer = setInterval(() => {
+      if (Date.now() >= clearDeadline) clearGeneratedContent(false);
+      else tick();
+    }, 1000);
   }
 
-  function enforceAutoClear() {
-    if (clearDeadline && Date.now() >= clearDeadline) clearGeneratedContent(false);
+  /* ---------------------------------------------------------- 端点池 --- */
+
+  async function loadEndpoints() {
+    const data = await fetchJson("configs/endpoints.json");
+    if (data && Array.isArray(data.v4) && Array.isArray(data.ports)) {
+      state.endpoints = Object.assign({}, FALLBACK_ENDPOINTS, data);
+    }
   }
-
-  /* ------------------------------------------------------------ 配置生成 --- */
-
-  const MASQUE_V4 = ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"];
-  const MASQUE_V6 = ["2606:4700:103::1", "2606:4700:103::2", "2606:4700:104::1", "2606:4700:104::2"];
-  const MASQUE_PORTS = [443, 500, 1701, 4500, 4443, 8443, 8095];
-
   function nodeList() {
+    const ep = state.endpoints;
     const wantV6 = $("#ipv6").checked;
     const mode = $("#endpointMode").value;
     const portValue = $("#portMode").value;
-    const ports = portValue === "all" ? MASQUE_PORTS : [Number(portValue)];
+    const h2Pool = $("#h2Pool") && $("#h2Pool").checked;
+    const useH2 = $("#network").value === "h2" && h2Pool;
+    const ports = portValue === "all"
+      ? (useH2 ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports)
+      : [Number(portValue)];
     let servers;
-    if (mode === "v6") servers = wantV6 ? [...MASQUE_V6] : [];
-    else if (mode === "v4") servers = [...MASQUE_V4];
+    if (mode === "v6") servers = wantV6 ? [...ep.v6] : [];
+    else if (mode === "v4") servers = [...ep.v4];
     else {
-      servers = [...MASQUE_V4];
-      if (wantV6) servers.push(...MASQUE_V6);
+      servers = [...ep.v4];
+      if (wantV6) servers.push(...ep.v6);
     }
+    const custom = ($("#customEndpoint").value || "").split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+    servers.push(...custom.filter((s) => !servers.includes(s)));
     if (!servers.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
-    return servers.flatMap((server) => ports.map((port) => ({ server, port })));
+    let list = servers.flatMap((server) => ports.map((port) => ({ server, port })));
+    const count = Number($("#nodeCount").value || 0);
+    if (count > 0 && count < list.length) {
+      const bad = ep.known_bad_segments || [];
+      const rank = ({ server, port }) => [
+        bad.some((prefix) => server.startsWith(prefix)) ? 1 : 0,
+        server.includes(":") ? 1 : 0,
+        port === 443 ? 0 : 1,
+        server, port,
+      ];
+      list = list.sort((a, b) => {
+        const ra = rank(a), rb = rank(b);
+        for (let i = 0; i < ra.length - 2; i += 1) {
+          if (ra[i] !== rb[i]) return ra[i] - rb[i];
+        }
+        return 0;
+      }).slice(0, count);
+    }
+    return list;
   }
-
-  function latencyOf(node) {
+  function healthOf(node) {
     const nodes = state.health && state.health.nodes;
     if (!Array.isArray(nodes)) return null;
-    const hit = nodes.find((n) => n.server === node.server && n.port === node.port);
-    return hit && hit.ok && typeof hit.latencyMs === "number" ? hit.latencyMs : null;
+    return nodes.find((n) => n.server === node.server && Number(n.port) === Number(node.port)) || null;
   }
-
   function orderedNodes() {
-    const list = nodeList();
+    let list = nodeList();
+    const bad = state.endpoints.known_bad_segments || [];
+    list = list.filter((n) => !bad.some((prefix) => n.server.startsWith(prefix)));
     if (!$("#sortByLatency").checked || !state.health || !Array.isArray(state.health.nodes)) return list;
-    return [...list].sort((a, b) => {
-      const la = latencyOf(a);
-      const lb = latencyOf(b);
-      if (la === null && lb === null) return 0;
-      if (la === null) return 1;
-      if (lb === null) return -1;
+    const tierOrder = { tunnel: 0, quic: 1, tls: 2, unverified: 3, quic_only: 4, tunnel_failed: 5, unreachable: 6 };
+    return [...list].filter((n) => {
+      const hit = healthOf(n);
+      return !hit || hit.kept !== false;
+    }).sort((a, b) => {
+      const ha = healthOf(a), hb = healthOf(b);
+      const ta = tierOrder[ha && ha.tier] ?? 7, tb = tierOrder[hb && hb.tier] ?? 7;
+      if (ta !== tb) return ta - tb;
+      const la = ha && ha.latencyMs, lb = hb && hb.latencyMs;
+      if (la == null && lb == null) return 0;
+      if (la == null) return 1;
+      if (lb == null) return -1;
       return la - lb;
     });
   }
-
-  function rulesBlock() {
-    // 关掉分流规则时也必须留一条 MATCH，否则 mihomo 在 rule 模式下会全部直连
-    if (!$("#rules").checked) return "\nrules:\n  - MATCH,节点选择\n";
-    const base = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite";
-    const sets = ["private", "cn", "google", "youtube", "telegram", "github", "microsoft", "apple"];
-    const providers = sets.map((n) => `  ${n}: {type: http, behavior: domain, format: mrs, url: "${base}/${n}.mrs", interval: 86400}`).join("\n");
-    const rules = sets.map((n) => `  - RULE-SET,${n},${n === "private" || n === "cn" ? "DIRECT" : "节点选择"}`).join("\n");
-    return `\nrule-providers:\n${providers}\n\nrules:\n${rules}\n  - MATCH,节点选择\n`;
+  function sniList() {
+    const custom = ($("#sniPool").value || "").split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
+    const fallback = [$("#sni").value.trim() || "www.cloudflareaccess.com",
+      ...(state.endpoints.sni_candidates || []).filter((s) => s !== $("#sni").value.trim())];
+    return custom.length ? custom : fallback;
+  }
+  function chainList() {
+    return ($("#chainProxy").value || "").split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
   }
 
+  /* --------------------------------------------------------- 配置生成 --- */
+
+  function proxyBlock(name, node, sni, note) {
+    const a = state.account;
+    const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
+    const chainLine = chainList().length ? "\n    dialer-proxy: 链式出口" : "";
+    const mtu = Number($("#mtu").value || 1280);
+    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${chainLine}`;
+  }
+  function buildGroups(names, byServer) {
+    const ind = (values, n = 6) => values.map((v) => `${" ".repeat(n)}- ${v}`).join("\n");
+    const blocks = [];
+    const entries = [];
+    Object.keys(byServer).sort().forEach((server) => {
+      const gname = `入口 ${server} 最快端口`;
+      entries.push(gname);
+      blocks.push(`  - name: ${q(gname)}\n    type: url-test\n    url: ${TEST_URL}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n${ind(byServer[server])}`);
+    });
+    const chains = chainList();
+    const top = [
+      ["🚀 节点选择", "select", ["♻️ 自动选择", "🔄 故障转移", "☑️ 手动切换", "DIRECT"], ""],
+      ["♻️ 自动选择", "url-test", entries, `\n    url: ${TEST_URL}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true`],
+      ["☑️ 手动切换", "select", names, ""],
+      ["🔄 故障转移", "fallback", names, `\n    url: ${TEST_URL}\n    interval: 180\n    lazy: true`],
+    ];
+    if (chains.length) top.push(["链式出口", "select", chains, ""]);
+    const services = [
+      ["🤖 AI服务", ["🚀 节点选择", "♻️ 自动选择", "DIRECT"]],
+      ["📹 油管视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]],
+      ["🎥 奈飞视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]],
+      ["🌍 国外媒体", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]],
+      ["📲 电报信息", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]],
+      ["Ⓜ️ 微软服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]],
+      ["🍎 苹果服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]],
+      ["🎯 全球直连", ["DIRECT", "🚀 节点选择", "♻️ 自动选择"]],
+      ["🛑 全球拦截", ["REJECT", "DIRECT"]],
+      ["🍃 应用净化", ["REJECT", "DIRECT"]],
+      ["🐟 漏网之鱼", ["🚀 节点选择", "🎯 全球直连"]],
+    ];
+    [...top, ...services.map(([name, proxies]) => [name, "select", proxies, ""])].forEach(([name, type, proxies, extra]) => {
+      blocks.push(`  - name: ${q(name)}\n    type: ${type}${extra}\n    proxies:\n${ind(proxies)}`);
+    });
+    return blocks.join("\n");
+  }
+  function buildRules() {
+    if (!$("#rules").checked) return "\nrule-providers: {}\n\nrules:\n  - MATCH,🚀 节点选择\n";
+    const base = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite";
+    const acl = "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash";
+    const sets = ["private", "cn", "google", "youtube", "telegram", "github", "microsoft", "apple"];
+    const providers = sets.map((n) => `  ${n}: {type: http, behavior: domain, format: mrs, url: "${base}/${n}.mrs", interval: 86400}`);
+    [
+      ["acl_ad", "BanAD.list"], ["acl_ai", "Ruleset/OpenAi.list"],
+      ["acl_media", "ProxyMedia.list"], ["acl_lan", "LocalAreaNetwork.list"],
+      ["acl_cn", "ChinaDomain.list"],
+    ].forEach(([key, path]) => providers.push(`  ${key}: {type: http, behavior: domain, format: text, url: "${acl}/${path}", interval: 86400}`));
+    const rules = AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🤖 AI服务`);
+    rules.push(
+      "  - RULE-SET,acl_lan,🎯 全球直连", "  - RULE-SET,private,🎯 全球直连",
+      "  - RULE-SET,cn,🎯 全球直连", "  - RULE-SET,acl_cn,🎯 全球直连",
+      "  - RULE-SET,acl_ad,🛑 全球拦截", "  - RULE-SET,acl_ai,🤖 AI服务",
+      "  - RULE-SET,youtube,📹 油管视频", "  - RULE-SET,telegram,📲 电报信息",
+      "  - RULE-SET,github,🚀 节点选择", "  - RULE-SET,google,🚀 节点选择",
+      "  - RULE-SET,microsoft,Ⓜ️ 微软服务", "  - RULE-SET,apple,🍎 苹果服务",
+      "  - RULE-SET,acl_media,🌍 国外媒体",
+      "  - GEOIP,LAN,🎯 全球直连,no-resolve", "  - GEOIP,CN,🎯 全球直连,no-resolve",
+      "  - MATCH,🐟 漏网之鱼",
+    );
+    return `\nrule-providers:\n${providers.join("\n")}\n\nrules:\n${rules.join("\n")}\n`;
+  }
   function buildYaml() {
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE private_key 或 endpoint_pub_key，无法生成 Clash YAML。";
     const nodes = orderedNodes();
-    const network = $("#network").value;
-    const networkLine = network === "h2" ? "\n    network: h2" : network === "h3-l4proxy" ? "\n    network: h3-l4proxy" : "";
-    const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
-    const proxies = nodes
-      .map((n) => {
-        const latency = latencyOf(n);
-        const name = `WARP | ${n.server} | ${n.port}`;
-        return `  # 延迟 ${latency === null ? "未测速" : `${latency}ms`}\n  - name: "${name}"\n    type: masque\n    server: ${n.server}\n    port: ${n.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: 1280\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${$("#sni").value.trim() || "www.cloudflareaccess.com"}${networkLine}`;
-      })
-      .join("\n\n");
-    const names = nodes.map((n) => `"WARP | ${n.server} | ${n.port}"`).join(", ");
-
+    const snis = sniList();
+    const byServer = {};
+    namesOf(nodes).forEach((name, i) => {
+      const server = nodes[i].server;
+      (byServer[server] || (byServer[server] = [])).push(name);
+    });
+    const proxies = nodes.map((node, i) => {
+      const hit = healthOf(node);
+      const note = hit && hit.publishedNote ? hit.publishedNote : "未测速";
+      return proxyBlock(namesOf(nodes)[i], node, snis[i % snis.length], note);
+    }).join("\n\n");
     return window.MASQUE_TEMPLATE
       .replace("__TIME__", new Date().toLocaleString("zh-CN"))
-      .replace("__VERSION__", "3.1.0-actions")
-      .replace(/__IPV6__/g, $("#ipv6").checked ? "true" : "false")
-      .replace("__DNS_IPV6__", $("#ipv6").checked ? "true" : "false")
-      .replace("__DNS_MODE__", "fake-ip")
+      .replace("__BIND__", "127.0.0.1")
+      .replace(/__IPV6__/g, $("#ipv6").checked && a.ipv6 ? "true" : "false")
       .replace("__PROXIES__", proxies)
-      .replace(/__PROXY_NAMES__/g, `[${names}]`)
-      .replace(/__TEST_URL__/g, $("#testUrl").value.trim() || TRACE_URL)
-      .replace(/__TEST_INTERVAL__/g, "300")
-      .replace(/__TEST_TOLERANCE__/g, "30")
-      .replace("__RULES_BLOCK__", rulesBlock());
+      .replace("__PROXY_GROUPS__", buildGroups(namesOf(nodes), byServer))
+      .replace("__RULES_BLOCK__", buildRules());
   }
-
+  function namesOf(nodes) {
+    return nodes.map((n) => `WARP | ${n.server} | ${n.port}`);
+  }
   function buildLinks() {
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 masque:// 分享链接。";
-    const sni = $("#sni").value.trim() || "www.cloudflareaccess.com";
-    const publicKey = pemBody(a.publicKey);
-    const lines = orderedNodes().map((n) => {
+    const snis = sniList();
+    const enc = (v) => encodeURIComponent(String(v)).replace(/%2C/g, ",");
+    return orderedNodes().map((n, i) => {
       const name = `WARP | ${n.server} | ${n.port}`;
       const params = [
-        `publicKey=${encodeURIComponent(publicKey)}`,
-        `privateKey=${encodeURIComponent(a.privateKey)}`,
-        `ip=${encodeURIComponent(a.ipv4)}`,
-        "dns=1.1.1.1",
-        "udp=1",
-        `cc=${$("#cc").value}`,
-        `sni=${encodeURIComponent(sni)}`,
+        `publicKey=${enc(pemBody(a.publicKey))}`,
+        `privateKey=${enc(a.privateKey)}`,
+        `ip=${enc(a.ipv4)}`,
+        `dns=${enc("1.1.1.1, 8.8.8.8")}`,
+        "udp=1", "cc=", "flag=CDN", `sni=${enc(snis[i % snis.length])}`,
       ].join("&");
       const host = n.server.includes(":") ? `[${n.server}]` : n.server;
-      return `masque://${host}:${n.port}?${params}#${encodeURIComponent(name)}`;
-    });
-    return lines.join("\n") + "\n";
+      return `masque://${host}:${n.port}?${params}#${enc(name)}`;
+    }).join("\n") + "\n";
   }
-
+  function buildSingbox() {
+    const a = state.account;
+    if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 sing-box 配置。";
+    const nodes = orderedNodes();
+    const snis = sniList();
+    const chains = chainList();
+    const outbounds = nodes.map((n, i) => {
+      const outbound = {
+        type: "masque", tag: `warp-${i}`, server: n.server, server_port: Number(n.port),
+        private_key: a.privateKey, public_key: pemBody(a.publicKey),
+        ipv4_address: a.ipv4, mtu: Number($("#mtu").value || 1280), sniff: true,
+        tls: { server_name: snis[i % snis.length], enabled: true },
+      };
+      if ($("#ipv6").checked && a.ipv6) outbound.ipv6_address = a.ipv6;
+      if (chains.length) outbound.dialer = "chain";
+      return outbound;
+    });
+    outbounds.push({ type: "urltest", tag: "auto", outbounds: nodes.map((_, i) => `warp-${i}`), url: TEST_URL, interval: "5m", tolerance: 50 });
+    outbounds.push({ type: "selector", tag: "proxy", outbounds: ["auto", ...nodes.map((_, i) => `warp-${i}`), "direct"] });
+    outbounds.push({ type: "direct", tag: "direct" });
+    if (chains.length) outbounds.push({ type: "selector", tag: "chain", outbounds: [...chains, "direct"] });
+    return JSON.stringify({
+      log: { level: "info" },
+      dns: { servers: ["https://223.5.5.5/dns-query", "https://1.1.1.1/dns-query"] },
+      inbounds: [{ type: "mixed", tag: "mixed-in", listen: "127.0.0.1", listen_port: 7890, sniff: true }],
+      outbounds,
+      route: { rules: [{ geoip: ["private", "cn"], outbound: "direct" }, { ip_is_private: true, outbound: "direct" }], final: "proxy" },
+    }, null, 2) + "\n";
+  }
   function showTab(tab) {
     state.tab = tab;
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
@@ -293,15 +438,15 @@
     $("#copyOutput").disabled = !state.outputs[tab];
     $("#downloadOutput").disabled = !state.outputs[tab];
   }
-
   function render() {
     state.outputs.yaml = state.manualOverride || !state.canonicalYaml ? buildYaml() : state.canonicalYaml;
     state.outputs.links = buildLinks();
+    state.outputs.singbox = buildSingbox();
     $("#result").hidden = false;
-    $("#resultMeta").textContent = `${$("#network").value.toUpperCase()} · ${$("#endpointMode").value.toUpperCase()} · 本地转换`;
+    $("#resultMeta").textContent = `${$("#network").value.toUpperCase()} · ${orderedNodes().length} 节点 · ${state.templateSource}`;
     showTab(state.tab);
+    completeWizard("generate");
   }
-
   function parseAccount() {
     const raw = $("#accountText").value.trim();
     if (!raw) throw new Error("请先粘贴账号 JSON，或使用 Actions 生成的公开订阅");
@@ -312,9 +457,8 @@
     const ipv4 = account.ipv4 || account.address || "172.16.0.2";
     const ipv6 = account.ipv6 || "";
     if (!privateKey) throw new Error("账号缺少 private_key");
-    state.account = { privateKey, publicKey, ipv4, ipv6 };
+    state.account = { privateKey, publicKey, ipv4, ipv6, raw: $("#accountText").value.trim() };
   }
-
   async function copyText(text, message = "已复制") {
     try {
       await navigator.clipboard.writeText(text);
@@ -341,22 +485,15 @@
       return;
     }
     $("#statLast").textContent = fmtLocal(meta.generatedAt) || meta.generatedAtLocal || "—";
-    const verifiedText = meta.probed
-      ? `${meta.verified ?? meta.healthy ?? 0}`
-      : "未测速";
-    $("#statNodes").textContent = `${meta.nodes ?? "—"} / ${verifiedText}`;
+    const verified = meta.probed ? String(meta.verified ?? 0) : "未测速";
+    $("#statNodes").textContent = `${meta.nodes ?? "—"} / ${verified}`;
     const best = meta.bestEndpoint && meta.bestEndpoint.latencyMs;
-    $("#statBest").textContent = best != null
-      ? `${best} ms · :${meta.bestEndpoint.port}`
-      : "—";
+    $("#statBest").textContent = best != null ? `${best} ms · :${meta.bestEndpoint.port}` : "—";
   }
-
   async function loadMeta() {
     renderMeta();
     const meta = await fetchJson("configs/meta.json");
-    if (meta && typeof meta === "object") {
-      state.meta = meta;
-    }
+    if (meta && typeof meta === "object") state.meta = meta;
     renderMeta();
   }
 
@@ -373,105 +510,189 @@
     }
     if (health.skipped) {
       table.innerHTML = "";
-      hints.innerHTML = '<p class="hint">最近一次生成跳过了测速（--no-probe），节点按默认顺序发布。</p>';
+      hints.innerHTML = '<p class="hint">最近一次生成跳过了测速，节点按默认顺序发布。</p>';
       return;
     }
-    const verified = health.verified ?? health.healthy ?? 0;
-    const unverified = health.unverified ?? 0;
+    const verified = health.verified ?? 0;
     const rows = (health.nodes || []).map((n) => {
-      let cls = "fail";
-      let label = "失败";
-      if (n.verified && n.kept !== false) {
-        cls = "ok";
-        label = "已验证";
-      } else if (n.kept) {
-        cls = "warn";
-        label = "未验证";
-      } else if (n.verified) {
-        cls = "warn";
-        label = "超阈值";
-      }
+      const tier = n.tier || (n.verified ? "quic" : "unreachable");
+      const label = { tunnel: "隧道已验证", quic: "QUIC 已验证", tls: "TLS 可达", unverified: "未验证", quic_only: "仅回包", tunnel_failed: "握手失败", unreachable: "不可达" }[tier] || tier;
+      const cls = n.kept === false ? "fail" : tier === "tunnel" ? "ok" : "warn";
       const detail = n.error ? `<span class="err">${n.error}</span>` : (n.reason || "—");
       return `<tr><td><code>${n.server}</code></td><td>${n.port}</td><td><span class="badge ${cls}">${label}</span></td><td>${n.latencyMs != null ? n.latencyMs + " ms" : "—"}</td><td>${n.method || "—"}</td><td>${detail}</td></tr>`;
     }).join("");
+    const tiers = health.tiers || {};
     table.innerHTML = `
-      <div class="table-head">
-        <b>端点探测（QUIC）</b>
-        <span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 未验证 ${unverified} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms</span>
-      </div>
-      <table class="data-table">
-        <thead><tr><th>端点</th><th>端口</th><th>结果</th><th>延迟</th><th>方式</th><th>错误</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>`;
+      <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms</span></div>
+      <table class="data-table"><thead><tr><th>端点</th><th>端口</th><th>结果</th><th>延迟</th><th>方式</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
     const hintList = (health.hints || []).map((h) => `<li>${h}</li>`).join("");
     hints.innerHTML = hintList ? `<div class="hint-block-in"><b>排查提示</b><ul>${hintList}</ul></div>` : "";
+    renderTrend();
   }
-
+  function renderTrend() {
+    const box = $("#healthTrend");
+    if (!box) return;
+    const history = state.healthHistory || [];
+    if (history.length < 2) {
+      box.innerHTML = '<p class="hint">运行两次以上后显示可用率趋势。</p>';
+      return;
+    }
+    const rows = history.slice(0, 10).reverse().map((h) => {
+      const pct = h.total ? Math.round((h.verified / h.total) * 100) : 0;
+      return `<div class="trend-row"><span>${fmtLocal(h.checkedAt)}</span><div class="trend-bar"><i style="width:${pct}%"></i></div><b>${pct}%</b></div>`;
+    }).join("");
+    box.innerHTML = `<div class="table-head"><b>最近 ${Math.min(10, history.length)} 次探测趋势</b><span>绿色为已验证比例</span></div>${rows}`;
+  }
   function checkRow(kind, title, detail) {
     const icon = kind === "ok" ? "✓" : kind === "warn" ? "!" : "×";
     return `<div class="check-row ${kind}"><span class="dot">${icon}</span><div><b>${title}</b><p>${detail}</p></div></div>`;
   }
-
   async function runCheck() {
     const box = $("#checkResult");
     $("#checkMeta").textContent = "检测中…";
     box.innerHTML = checkRow("warn", "正在检测…", "订阅文件、账号文件、测速报告、本机直连");
     const rows = [];
     const hints = [];
-
     const begun = performance.now();
-    const yaml = await fetchText("configs/warp-masque.yaml", 8000);
+    const yaml = await fetchText(subPath(), 8000);
     const cost = Math.round(performance.now() - begun);
     if (yaml) {
       const nodes = (yaml.match(/type:\s*masque/g) || []).length;
-      rows.push(checkRow("ok", "订阅文件可访问", `${SUB_URL} · ${cost}ms · ${nodes} 个 masque 节点 · ${Math.round(yaml.length / 1024)} KB`));
+      rows.push(checkRow("ok", "订阅文件可访问", `${subUrl()} · ${cost}ms · ${nodes} 个 masque 节点`));
+      completeWizard("subscribe");
     } else {
-      rows.push(checkRow("fail", "订阅文件读取失败", `无法读取 ${SUB_URL}，可能是 Actions 尚未提交（commit 未开启）或 Pages 未构建。`));
-      hints.push("确认工作流运行时勾选了 commit，且 Settings → Pages 指向 main 分支根目录。");
+      rows.push(checkRow("fail", "订阅文件读取失败", `${subUrl()} 不可读，确认 Actions 勾选了 commit，或仓库设为私有后改用本地生成。`));
+      hints.push("订阅地址含随机 token；以 configs/subscription.json 里的 path 为准。");
     }
-
     if (isCleared()) {
-      rows.push(checkRow("warn", "账号文件已按你的操作跳过", "你点过“一键清空”，页面不会请求 configs/usque-config.json。点“恢复生成信息”可重新载入。"));
+      rows.push(checkRow("warn", "账号文件已按你的操作跳过", "你点过“一键清空”。点“恢复生成信息”可重新载入。"));
     } else {
       const account = await fetchJson("configs/usque-config.json");
       rows.push(account
         ? checkRow("ok", "账号文件已发布", "已读取 configs/usque-config.json（含私钥，注意仓库可见性）。")
-        : checkRow("warn", "账号文件未公开", "仓库里没有可读取的 configs/usque-config.json，页面只能用粘贴的账号生成本地配置。"));
+        : checkRow("warn", "账号文件未公开", "仓库里没有可读取的 configs/usque-config.json。"));
     }
-
     const health = state.health;
     if (health && !health.skipped) {
-      const verified = health.verified ?? health.healthy ?? 0;
-      const kind = verified > 0 ? "ok" : "fail";
-      const portText = (health.ports || []).map((p) => `${p.port}: ${p.ok}/${p.ok + p.fail}`).join("，");
-      rows.push(checkRow(kind, `端点探测 ${verified}/${health.total} 已验证`,
-        `${fmtLocal(health.checkedAt)} 由 Runner 用 QUIC 版本协商探测 · 未验证 ${health.unverified ?? 0} · 端口成功/总数 ${portText || "—"}`));
+      const verified = health.verified ?? 0;
+      rows.push(checkRow(verified > 0 ? "ok" : "fail", `端点探测 ${verified}/${health.total} 已验证`,
+        `隧道 ${(health.tiers || {}).tunnel || 0} · ${fmtLocal(health.checkedAt)}`));
       (health.hints || []).forEach((h) => hints.push(h));
     } else {
       rows.push(checkRow("warn", "没有测速报告", "configs/health.json 缺失或本次生成跳过了测速。"));
     }
-
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
       await fetch(`${TRACE_URL}?t=${Date.now()}`, { mode: "no-cors", cache: "no-store", signal: controller.signal });
       clearTimeout(timer);
-      rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TRACE_URL} 发起实际请求（no-cors，仅判断网络可达性）。`));
+      rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TRACE_URL} 发起请求。`));
     } catch {
-      rows.push(checkRow("fail", "本机直连 Cloudflare 失败", "请检查本机网络、DNS 或系统代理；若已开启代理，先关闭再测。"));
-      hints.push("本机都无法直连 Cloudflare 时，导入订阅后大概率也连不上，请先排查本地网络。");
+      rows.push(checkRow("fail", "本机直连 Cloudflare 失败", "请检查本机网络、DNS 或系统代理。"));
     }
-
     rows.push(checkRow("warn", "内核要求", KERNEL_HINT));
-
     box.innerHTML = rows.join("");
     $("#checkMeta").textContent = `上次自检：${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
-    if (hints.length) {
-      $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${h}</li>`).join("")}</ul></div>`;
-    }
+    if (hints.length) $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${h}</li>`).join("")}</ul></div>`;
+    completeWizard("check");
   }
 
-  /* --------------------------------------------------------------- 事件绑定 --- */
+  /* ------------------------------------------------------------- 账户库 --- */
+
+  function renderLibrary() {
+    const select = $("#accountLibrary");
+    if (!select) return;
+    const library = readStore(LS_LIBRARY, []);
+    const selected = readStore(LS_LIBRARY_SELECTED, "");
+    select.innerHTML = '<option value="">— 选择已保存的账号 —</option>' + library.map((item, i) =>
+      `<option value="${i}"${String(i) === String(selected) ? " selected" : ""}>${item.name || `账号 ${i + 1}`}</option>`).join("");
+    const active = library[Number(selected)];
+    if (active && $("#accountText") && !$("#accountText").value.trim()) {
+      $("#accountText").value = active.json;
+      try { parseAccount(); } catch { /* 忽略 */ }
+    }
+  }
+  function saveAccount() {
+    const raw = $("#accountText").value.trim();
+    if (!raw) { toast("请先粘贴账号 JSON"); return; }
+    try { JSON.parse(raw); } catch { toast("账号 JSON 格式错误"); return; }
+    const library = readStore(LS_LIBRARY, []);
+    const name = ($("#accountName").value || "").trim() || `账号 ${library.length + 1}`;
+    library.push({ name, json: raw, savedAt: new Date().toISOString() });
+    writeStore(LS_LIBRARY, library);
+    writeStore(LS_LIBRARY_SELECTED, library.length - 1);
+    renderLibrary();
+    toast("已保存到本机浏览器账户库（含私钥，不会上传）");
+  }
+  function deleteAccount() {
+    const select = $("#accountLibrary");
+    const index = Number(select.value);
+    if (!select.value) { toast("请先选择账号"); return; }
+    const library = readStore(LS_LIBRARY, []);
+    library.splice(index, 1);
+    writeStore(LS_LIBRARY, library);
+    writeStore(LS_LIBRARY_SELECTED, "");
+    renderLibrary();
+    toast("已从本机账户库删除");
+  }
+
+  /* ------------------------------------------------------------- 向导/版本 --- */
+
+  function renderWizard() {
+    state.wizard = readStore(LS_WIZARD, state.wizard);
+    ["generate", "subscribe", "check"].forEach((step) => {
+      const el = $(`#step-${step}`);
+      if (el) el.classList.toggle("done", !!state.wizard[step]);
+    });
+  }
+  function completeWizard(step) {
+    state.wizard[step] = true;
+    writeStore(LS_WIZARD, state.wizard);
+    renderWizard();
+  }
+  async function checkVersion() {
+    if (flag(LS_VERSION_MUTE)) return;
+    const release = await fetchJson(`https://api.github.com/repos/${REPO.owner}/${REPO.repo}/releases/latest`);
+    const banner = $("#versionBanner");
+    if (!release || !banner) return;
+    if (release.tag_name && !release.tag_name.includes("3.1.0")) {
+      banner.innerHTML = `发现新版本 <b>${release.tag_name}</b> · <a href="${release.html_url}" target="_blank" rel="noopener">查看更新</a> <button type="button" id="muteVersion">不再提示</button>`;
+      banner.hidden = false;
+      $("#muteVersion").addEventListener("click", () => { setFlag(LS_VERSION_MUTE, true); banner.hidden = true; });
+    }
+  }
+  function exportDiagnostic() {
+    const payload = {
+      generatedAt: new Date().toISOString(), templateSource: state.templateSource,
+      endpoints: state.endpoints, meta: state.meta,
+      health: state.health ? { tiers: state.health.tiers, verified: state.health.verified,
+        total: state.health.total, dropped: state.health.dropped } : null,
+      options: { network: $("#network").value, count: $("#nodeCount").value,
+        h2Pool: $("#h2Pool").checked, mtu: $("#mtu").value,
+        sniPool: $("#sniPool").value, chainProxy: !!chainList().length },
+      note: "此报告不含私钥、账号 JSON 或订阅 token",
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "warp-masque-diagnostic.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("已导出脱敏诊断报告");
+  }
+  function showQr() {
+    const text = subUrl();
+    if (!text) { toast("没有可展示的订阅地址"); return; }
+    const qr = window.qrcode(0, "M");
+    qr.addData(text);
+    qr.make();
+    $("#qrImage").src = qr.createDataURL(6);
+    $("#qrUrl").textContent = text;
+    $("#qrModal").hidden = false;
+  }
+
+  /* --------------------------------------------------------------- 事件 --- */
 
   function bindEvents() {
     $("#generate").addEventListener("click", () => {
@@ -479,16 +700,13 @@
         parseAccount();
         state.manualOverride = true;
         render();
-        status("已从账号 JSON 本地生成配置（本地预览）；页面敏感内容将在 60 秒后自动清空。");
+        status("已从账号 JSON 本地生成配置；页面敏感内容将在 60 秒后自动清空。");
         scheduleAutoClear();
         toast("配置已生成");
-      } catch (error) {
-        toast(error.message);
-      }
+      } catch (error) { toast(error.message); }
     });
     $("#clearNow").addEventListener("click", () => {
       if (flag(LS_ACCOUNT)) {
-        // 再点一次即恢复：清掉标记、回填地址、重新载入已发布配置
         setFlag(LS_ACCOUNT, false);
         setFlag(LS_ADDR, false);
         fillAddresses();
@@ -499,15 +717,20 @@
       clearGeneratedContent(true);
       toast("已清空并记住，下次打开保持空白");
     });
-    $("#copyRemote").addEventListener("click", () => copyText(SUB_URL, "订阅地址已复制"));
-    $("#copyMirror").addEventListener("click", () => copyText(MIRROR_URL, "镜像地址已复制"));
-    $("#copyImport").addEventListener("click", () => copyText(IMPORT_URL, "导入链接已复制"));
-    $("#copyOutput").addEventListener("click", () => copyText(state.outputs[state.tab] || ""));
+    $("#copyRemote").addEventListener("click", () => { copyText(subUrl(), "订阅地址已复制"); completeWizard("subscribe"); });
+    $("#copyMirror").addEventListener("click", () => copyText(mirrorUrl(), "镜像地址已复制"));
+    $("#copyImport").addEventListener("click", () => copyText(importUrl(), "导入链接已复制"));
+    if ($("#qrButton")) $("#qrButton").addEventListener("click", showQr);
+    if ($("#qrClose")) $("#qrClose").addEventListener("click", () => { $("#qrModal").hidden = true; });
+    $("#copyOutput").addEventListener("click", async () => {
+      if (/private-key|privateKey/.test(state.outputs[state.tab]) && !confirm("输出中含私钥，等同账号凭据。确认复制？")) return;
+      await copyText(state.outputs[state.tab] || "");
+    });
     $("#downloadOutput").addEventListener("click", () => {
-      const map = { yaml: "yaml", links: "txt" };
+      const ext = { yaml: "yaml", links: "txt", singbox: "json" }[state.tab];
       const text = state.outputs[state.tab];
-      const ext = map[state.tab];
       if (!text || !ext) return;
+      if (!confirm("下载内容含私钥，等同账号凭据。确认下载？")) return;
       const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -517,24 +740,31 @@
       URL.revokeObjectURL(url);
     });
     $$(".tab").forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
+    // 改动选项后，本地输出应以当前选项重新渲染，而不是继续显示已发布的 YAML
+    $$("#network, #endpointMode, #portMode, #nodeCount, #sni, #sniPool, #mtu, #chainProxy, #customEndpoint, #cc, #testUrl, #ipv6, #h2Pool, #udp, #rules, #sortByLatency")
+      .forEach((el) => el.addEventListener("change", () => {
+        if ($("#result").hidden) return;
+        state.manualOverride = true;
+        render();
+      }));
     $("#runCheck").addEventListener("click", runCheck);
     $("#loadDemo").addEventListener("click", () => {
-      $("#accountText").value = JSON.stringify(
-        {
-          private_key: "MHcCAQEEI" + "A".repeat(120),
-          endpoint_pub_key: "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE" + "A".repeat(64) + "\n-----END PUBLIC KEY-----",
-          ipv4: "172.16.0.2",
-          ipv6: "2606:4700:110::1",
-          endpoint_v4: "engage.cloudflareclient.com",
-          note: "示例结构，仅用于预览，不能连接",
-        },
-        null,
-        2
-      );
+      $("#accountText").value = JSON.stringify({
+        private_key: "MHcCAQEEI" + "A".repeat(120),
+        endpoint_pub_key: "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE" + "A".repeat(64) + "\n-----END PUBLIC KEY-----",
+        ipv4: "172.16.0.2", ipv6: "2606:4700:110::1", note: "示例结构，仅用于预览，不能连接",
+      }, null, 2);
       status("已填入示例结构（仅预览，不能连接）。");
     });
+    if ($("#saveAccount")) $("#saveAccount").addEventListener("click", saveAccount);
+    if ($("#deleteAccount")) $("#deleteAccount").addEventListener("click", deleteAccount);
+    if ($("#accountLibrary")) $("#accountLibrary").addEventListener("change", (e) => {
+      writeStore(LS_LIBRARY_SELECTED, e.target.value);
+      renderLibrary();
+    });
+    if ($("#diagnosticExport")) $("#diagnosticExport").addEventListener("click", exportDiagnostic);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) enforceAutoClear();
+      if (!document.hidden && clearDeadline && Date.now() >= clearDeadline) clearGeneratedContent(false);
     });
   }
 
@@ -542,46 +772,52 @@
 
   async function loadPublishedConfig(announce = false) {
     if (isCleared()) {
-      status("已按上次“一键清空”保持空白：账号 JSON 与订阅地址都不会自动载入。点“恢复生成信息”可重新载入。");
+      status("已按上次“一键清空”保持空白。点“恢复生成信息”可重新载入。");
       return;
     }
     status("正在读取已发布的配置…");
     let account = null;
     let yaml = null;
     const stamp = Date.now();
+    const sub = await fetchJson("configs/subscription.json");
+    if (sub && sub.path && /^configs\/sub-[a-f0-9]{32}\.yaml$/.test(sub.path)) {
+      state.subscription = sub;
+      state.urlSource = sub.path;
+    }
     try {
       const res = await fetch(`configs/usque-config.json?t=${stamp}`, { cache: "no-store" });
       if (res.ok) account = await res.json();
-    } catch { /* 账号文件可能未公开 */ }
-    try {
-      const res = await fetch(`configs/warp-masque.yaml?t=${stamp}`, { cache: "no-store" });
-      if (res.ok) yaml = await res.text();
-    } catch { /* 订阅文件可能未公开 */ }
-
+    } catch { /* 可能未公开 */ }
+    const path = state.subscription ? state.subscription.path.replace(/^configs\//, "") : "configs/warp-masque.yaml";
+    yaml = await fetchText(path);
     if (!account && !yaml) {
       status("未找到已发布的配置。请运行 Actions（开启 commit）或手动粘贴账号。", true);
+      fillAddresses();
       return;
     }
     if (account) {
       $("#accountText").value = JSON.stringify(account, null, 2);
-      try {
-        parseAccount();
-      } catch { /* 订阅仍可展示 */ }
+      try { parseAccount(); } catch { /* 订阅仍可展示 */ }
     }
     if (yaml) {
       state.canonicalYaml = yaml;
       state.manualOverride = false;
     }
+    fillAddresses();
     render();
-    status(`${announce ? "已恢复并重新载入" : "已自动载入 Actions 发布的配置"}；页面敏感内容将在 60 秒后自动清空（订阅地址保留）。`);
+    status(`${announce ? "已恢复并重新载入" : "已自动载入"} Actions 发布的配置；敏感内容将在 60 秒后自动清空。`);
     scheduleAutoClear();
   }
-
   async function loadHealth() {
     const health = await fetchJson("configs/health.json");
     if (health && typeof health === "object") {
       state.health = health;
       renderHealth();
+    }
+    const history = await fetchJson("configs/health-history.json");
+    if (Array.isArray(history)) {
+      state.healthHistory = history;
+      renderTrend();
     }
   }
 
@@ -590,22 +826,24 @@
   function init() {
     if (started) return;
     started = true;
-
     $("#repoLink").href = REPO_URL;
     $("#actionsLink").href = ACTIONS_URL;
     const faq = $("#faqSubUrl");
-    if (faq) faq.innerHTML = `Actions 生成的订阅地址是 <code>${SUB_URL}</code>，可直接填入 Clash / Mihomo（需要 Alpha 内核支持 masque）。每次重新运行工作流都会替换成全新账号。`;
-
+    if (faq) faq.innerHTML = `Actions 生成的订阅地址由 <code>configs/subscription.json</code> 指定（随机 token 路径），页面会自动读取；需要 Alpha 内核支持 masque。轮换 token 后旧链接立即失效。`;
     if (flag(LS_ADDR)) blankAddresses();
     else fillAddresses();
-
     bindEvents();
     syncClearButton();
-    setInterval(enforceAutoClear, 2000);
-
-    loadMeta();
-    loadHealth();
-    loadPublishedConfig();
+    renderWizard();
+    renderLibrary();
+    (async () => {
+      await loadEndpoints();
+      state.templateSource = await window.loadMasqueTemplate(fetchText);
+      checkVersion();
+      loadMeta();
+      await loadHealth();
+      await loadPublishedConfig();
+    })();
     setInterval(() => { loadMeta(); loadHealth(); }, 10 * 60_000);
   }
 

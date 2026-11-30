@@ -1,0 +1,139 @@
+"""生成逻辑回归测试：python3 -m pytest tests -q"""
+import json
+import os
+import sys
+
+import pytest
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+import generate as g  # noqa: E402
+import validate as v  # noqa: E402
+
+
+@pytest.fixture
+def ep():
+    return g.load_endpoints(os.path.join(ROOT, "configs", "endpoints.json"))
+
+
+@pytest.fixture
+def cfg():
+    return {"privateKey": "PRIVATE", "publicKey": "PUBLIC",
+            "ipv4": "172.16.0.2", "ipv6": "2606:4700:110::1"}
+
+
+def test_endpoints_single_source(ep):
+    assert ep["v4"] and ep["ports"]
+    assert 443 in ep["ports"]
+    assert ep["known_bad_segments"]
+
+
+def test_candidate_count_and_dedup(ep):
+    all_nodes = g.build_candidates(ep, count=0)
+    assert len(all_nodes) == len(ep["v4"] + ep["v6"]) * len(ep["ports"])
+    assert len(set(all_nodes)) == len(all_nodes)
+    small = g.build_candidates(ep, count=13)
+    assert len(small) == 13
+    assert len(set(small)) == 13
+    assert all(n in all_nodes for n in small)
+
+
+def test_h2_pool(ep):
+    nodes = g.build_candidates(ep, transport="h2", h2_pool=True, count=0)
+    assert any(n[1] == 2053 for n in nodes)
+
+
+def test_custom_endpoint(ep):
+    nodes = g.build_candidates(ep, custom=["1.2.3.4"], count=0)
+    assert ("1.2.3.4", 443) in nodes
+
+
+def test_known_bad_demoted(ep):
+    raw = [{"server": "162.159.194.1", "port": 443, "family": "v4", "ok": True,
+            "latencyMs": 10, "method": "quic", "tier": "quic", "error": None,
+            "unroutable": False}]
+    nodes, _ = g.classify(raw, 1200, True, ep)
+    assert nodes[0]["kept"] is False
+    assert nodes[0]["tier"] == "quic_only"
+
+
+def test_quic_tier(raw=None):
+    result = {"server": "162.159.198.1", "port": 443, "family": "v4", "ok": True,
+              "latencyMs": 42, "method": "quic", "tier": "quic", "error": None,
+              "unroutable": False}
+    ep = g.load_endpoints(os.path.join(ROOT, "configs", "endpoints.json"))
+    nodes, _ = g.classify([result], 1200, True, ep)
+    assert nodes[0]["tier"] == "quic"
+    assert nodes[0]["kept"] is True
+
+
+def test_verification_applied(ep):
+    nodes = [{"server": "162.159.198.1", "port": 443, "tier": "quic", "kept": True,
+              "verified": True, "latencyMs": 80}]
+    verification = {"nodes": [{"server": "162.159.198.1", "port": 443,
+                               "ok": False, "error": "login failed"}]}
+    result, passed, failed = g.apply_verification(nodes, verification)
+    assert (passed, failed) == (0, 1)
+    assert result[0]["kept"] is False
+    assert result[0]["tier"] == "tunnel_failed"
+
+
+def test_proxy_block_ipv6_quoted(cfg):
+    block = g.proxy_block("n", "2606:4700:103::1", 443, cfg, "sni.example", 1280, [])
+    assert "server: \"2606:4700:103::1\"" in block
+    assert "dialer-proxy" not in block
+    chained = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, ["socks5://127.0.0.1:1080"])
+    assert "dialer-proxy: 链式出口" in chained
+
+
+def test_masque_link_shadowrocket_params(cfg):
+    link = g.masque_link("n", "1.2.3.4", 443, cfg, "sni.example")
+    assert "cc=&" in link
+    assert "dns=1.1.1.1%2C%208.8.8.8" not in link  # 逗号不转义
+    assert "dns=1.1.1.1,%208.8.8.8" in link
+    assert "flag=CDN" in link
+    assert "masque://[2606" not in link
+
+
+def test_groups_layered(cfg):
+    names = ["a", "b", "c"]
+    by_server = {"1.1.1.1": ["a", "b"], "2.2.2.2": ["c"]}
+    groups = g.build_groups(names, by_server, [])
+    assert 'name: "入口 1.1.1.1 最快端口"' in groups
+    assert "type: url-test" in groups
+    assert "lazy: true" in groups
+    assert "♻️ 自动选择" in groups
+
+
+def test_rules_reference_complete():
+    block = g.build_rules()
+    data = yaml.safe_load("rule-providers:\n" + block.split("rule-providers:\n", 1)[1])
+    providers = set(data["rule-providers"])
+    for rule in data["rules"]:
+        if rule.startswith("RULE-SET,"):
+            assert rule.split(",")[1] in providers
+
+
+def test_render_and_validate(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    selected = [("162.159.198.1", 443), ("2606:4700:103::1", 500)]
+    text = g.render_yaml(template, selected, cfg, ["www.cloudflareaccess.com"], 1280, [], True)
+    assert "__PROXIES__" not in text
+    assert "__IPV6__" not in text
+    count, groups = v.check(yaml.safe_load(text))
+    assert count == 2 and groups > 5
+
+
+def test_singbox_json(cfg):
+    data = json.loads(g.build_singbox([("1.2.3.4", 443)], cfg, ["sni.example"], 1280, []))
+    assert data["outbounds"][0]["type"] == "masque"
+    assert any(o["tag"] == "auto" for o in data["outbounds"])
+
+
+def test_token_rotation(tmp_path):
+    g.write_json(str(tmp_path / "subscription.json"), {"token": "a" * 32})
+    assert g.resolve_token(str(tmp_path), False) == "a" * 32
+    rotated = g.resolve_token(str(tmp_path), True)
+    assert rotated != "a" * 32
+    assert len(rotated) == 32

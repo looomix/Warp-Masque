@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cloudflare WARP 配置生成器 · Warp-Masque free</title>
-    <meta name="description" content="一键注册 Cloudflare WARP，生成 MASQUE Clash YAML 订阅与 masque:// 分享链接，支持端点测速优选。" />
+    <meta name="description" content="一键注册 Cloudflare WARP，生成 MASQUE Clash / sing-box / Shadowrocket 配置，支持真实隧道验证、端点优选与随机 token 订阅。" />
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M14 16h10l16 20V16h10v32H40L24 28v20H14z' fill='%2360a5fa'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="assets/style.css" />
@@ -19,12 +19,15 @@
 
     <main>
       <section class="hero wrap" id="top">
-        <div class="eyebrow"><span></span> MASQUE · Clash / Mihomo · 本地生成</div>
+        <div class="eyebrow"><span></span> MASQUE · Clash / sing-box · 真实隧道验证</div>
         <h1>Cloudflare WARP<br /><span>配置生成器</span></h1>
-        <p class="lead">通过 GitHub Actions 在云端注册 WARP 设备，自动测速优选端点，生成 Clash / Mihomo 的 MASQUE 订阅与 masque:// 分享链接。无需服务器，无需 Cloudflare Worker。</p>
+        <p class="lead">通过 GitHub Actions 注册 WARP 设备，探测并真实验证 MASQUE 端点，生成 Clash / sing-box / Shadowrocket 配置。订阅地址带随机 token，可随时轮换。</p>
         <div class="hero-actions"><a class="btn btn-primary" href="#generator">开始生成</a><a class="btn btn-secondary" href="#health">运行自检</a></div>
-        <div class="chips"><span>测速优选</span><span>分享链接</span><span>手动生成</span></div>
-
+        <div class="chips"><span>隧道验证</span><span>分层竞速</span><span>多客户端</span><span>token 轮换</span></div>
+        <div class="wizard" id="wizard">
+          <span id="step-generate">① 生成配置</span><span id="step-subscribe">② 复制订阅</span><span id="step-check">③ 运行自检</span>
+        </div>
+        <div class="notice" id="versionBanner" hidden></div>
         <div class="statusbar" id="statusbar">
           <div class="stat"><span>上次生成</span><b id="statLast">读取中…</b></div>
           <div class="stat"><span>节点 / 已验证</span><b id="statNodes">—</b></div>
@@ -33,34 +36,50 @@
       </section>
 
       <section class="wrap section" id="generator">
-        <div class="section-head"><div><p class="kicker">GENERATOR</p><h2>三步生成配置</h2><p class="muted">使用 GitHub Actions 在云端注册 WARP 并自动生成订阅；也可以在本地粘贴账号 JSON 直接转换。</p></div></div>
+        <div class="section-head"><div><p class="kicker">GENERATOR</p><h2>三步生成配置</h2><p class="muted">云端 Actions 注册并生成订阅；也可以本地粘贴账号 JSON 直接转换，不上传任何数据。</p></div></div>
 
         <div class="card step">
-          <div class="step-head"><span>01</span><div><h3>云端一键生成</h3><p>Runner 内运行 usque 注册设备、测速端点，生成订阅 YAML 与 masque:// 链接并提交到本仓库，GitHub Pages 直接作为订阅源。</p></div></div>
+          <div class="step-head"><span>01</span><div><h3>云端一键生成</h3><p>Runner 内运行 usque 注册设备、分层探测并按延迟排序。新增真实隧道验证与 token 轮换选项。</p></div></div>
           <div class="account-actions">
             <a class="btn btn-primary" id="actionsLink" href="#" target="_blank" rel="noopener">在 Actions 中一键生成</a>
             <button type="button" class="btn btn-mini" id="clearNow">一键清空生成信息</button>
             <button type="button" class="btn btn-mini" id="loadDemo">填入示例账号</button>
           </div>
-          <div class="field"><label>公开订阅地址（GitHub Pages）</label><div class="input-action"><input id="subRemote" type="text" readonly /><button type="button" class="btn btn-mini" id="copyRemote">复制</button></div></div>
+          <div class="field"><label>公开订阅地址（随机 token 路径，GitHub Pages）</label><div class="input-action"><input id="subRemote" type="text" readonly /><button type="button" class="btn btn-mini" id="copyRemote">复制</button><button type="button" class="btn btn-mini" id="qrButton">二维码</button></div></div>
           <div class="field"><label>镜像订阅地址（gh-proxy，便于网络受限环境拉取）</label><div class="input-action"><input id="subMirror" type="text" readonly /><button type="button" class="btn btn-mini" id="copyMirror">复制</button></div></div>
           <div class="field"><label>Clash 导入链接（使用镜像）</label><div class="input-action"><input id="clashImport" type="text" readonly /><button type="button" class="btn btn-mini" id="copyImport">复制</button></div></div>
-          <p class="hint" id="accountStatus">Actions 生成完成后，页面会自动读取账号 JSON 与订阅 YAML。默认工作流只上传 artifact，不会把私钥提交到仓库；如需公开订阅，请在运行时显式开启 commit。</p>
-          <div class="field"><label for="accountText">账号 JSON（Actions 自动生成的 usque config.json；也可手动粘贴其他 WARP / MASQUE 账号）</label><textarea id="accountText" rows="5" spellcheck="false" placeholder='{ "private_key": "...", "endpoint_pub_key": "...", "ipv4": "172.16.0.2" }'></textarea></div>
+          <p class="hint" id="accountStatus">Actions 生成完成后，页面会自动读取账号 JSON 与订阅 YAML。默认工作流不提交含私钥的文件；勾选 commit 后才发布订阅，并可用 rotate_token 作废旧链接。</p>
+          <div class="field-grid">
+            <div class="field"><label for="accountName">账户库名称</label><input id="accountName" type="text" placeholder="例如：常用账号" /></div>
+            <div class="field"><label for="accountLibrary">本机账户库（含私钥，仅存浏览器）</label><select id="accountLibrary"></select></div>
+          </div>
+          <div class="account-actions">
+            <button type="button" class="btn btn-mini" id="saveAccount">保存到本机账户库</button>
+            <button type="button" class="btn btn-mini" id="deleteAccount">删除选中账号</button>
+            <button type="button" class="btn btn-mini" id="diagnosticExport">导出脱敏诊断</button>
+          </div>
+          <div class="field"><label for="accountText">账号 JSON（usque config.json；也可粘贴其他 WARP / MASQUE 账号）</label><textarea id="accountText" rows="5" spellcheck="false" placeholder='{ "private_key": "...", "endpoint_pub_key": "...", "ipv4": "172.16.0.2" }'></textarea></div>
+          <p class="hint" id="clearCountdown"></p>
         </div>
 
         <div class="card step">
-          <div class="step-head"><span>02</span><div><h3>配置选项</h3><p>MASQUE 传输模式与节点策略。</p></div></div>
+          <div class="step-head"><span>02</span><div><h3>配置选项</h3><p>端点池来自 <code>configs/endpoints.json</code>，本地与云端共用；失效端点只需改这一个文件。</p></div></div>
           <div class="field-grid">
             <div class="field"><label>MASQUE 模式</label><select id="network"><option value="h3">H3（默认）</option><option value="h2">H2</option><option value="h3-l4proxy">H3-L4</option></select></div>
-            <div class="field"><label>Endpoint 范围</label><select id="endpointMode"><option value="all">全部（v4×4 + v6×4）</option><option value="v4">仅 IPv4</option><option value="v6">仅 IPv6</option></select></div>
-            <div class="field"><label>MASQUE 端口</label><select id="portMode"><option value="all">全部（443/500/1701/4500/4443/8443/8095）</option><option>443</option><option>500</option><option>1701</option><option>4500</option><option>4443</option><option>8443</option><option>8095</option></select></div>
-            <div class="field"><label for="sni">SNI</label><input id="sni" type="text" value="www.cloudflareaccess.com" /></div>
+            <div class="field"><label>Endpoint 范围</label><select id="endpointMode"><option value="all">全部（v4 + v6）</option><option value="v4">仅 IPv4</option><option value="v6">仅 IPv6</option></select></div>
+            <div class="field"><label>MASQUE 端口</label><select id="portMode"><option value="all">全部（7 个端口）</option><option>443</option><option>500</option><option>1701</option><option>4500</option><option>4443</option><option>8443</option><option>8095</option></select></div>
+            <div class="field"><label for="nodeCount">节点数量（0 = 全部）</label><input id="nodeCount" type="number" min="0" max="500" value="0" /></div>
+            <div class="field"><label for="sni">默认 SNI</label><input id="sni" type="text" value="www.cloudflareaccess.com" /></div>
+            <div class="field"><label for="sniPool">SNI 候选池（逗号分隔，按节点轮换）</label><input id="sniPool" type="text" placeholder="speed.cloudflare.com,zt-masque.cloudflareclient.com" /></div>
+            <div class="field"><label for="mtu">MTU（稳定 1280 / 速度 1400）</label><input id="mtu" type="number" min="1200" max="1500" value="1280" /></div>
+            <div class="field"><label for="chainProxy">二级代理 URL（http:// 或 socks5://，逗号分隔）</label><input id="chainProxy" type="text" placeholder="socks5://127.0.0.1:1080" /></div>
+            <div class="field"><label for="customEndpoint">自定义附加 Endpoint（逗号分隔）</label><input id="customEndpoint" type="text" placeholder="162.159.198.3" /></div>
             <div class="field"><label for="cc">拥塞控制</label><select id="cc"><option>bbr</option><option>cubic</option><option>reno</option></select></div>
             <div class="field"><label for="testUrl">延迟测试地址</label><input id="testUrl" type="text" value="https://cloudflare.com/cdn-cgi/trace" /></div>
           </div>
           <div class="toggle-row">
             <label class="switch"><input type="checkbox" id="ipv6" checked /><span></span>包含 IPv6</label>
+            <label class="switch"><input type="checkbox" id="h2Pool" /><span></span>H2 扩展池</label>
             <label class="switch"><input type="checkbox" id="udp" checked /><span></span>UDP</label>
             <label class="switch"><input type="checkbox" id="rules" checked /><span></span>包含分流规则</label>
             <label class="switch"><input type="checkbox" id="sortByLatency" checked /><span></span>按测速结果排序</label>
@@ -75,6 +94,7 @@
           <div class="tabs">
             <button type="button" class="tab active" data-tab="yaml">Clash YAML</button>
             <button type="button" class="tab" data-tab="links">masque:// 链接</button>
+            <button type="button" class="tab" data-tab="singbox">sing-box JSON</button>
           </div>
           <pre class="codebox" id="output"></pre>
           <p class="hint note">配置与订阅链接都包含私钥，请当作凭据保管。静态站点不保存任何账号；刷新页面后请重新粘贴账号，或重新运行 Actions。</p>
@@ -82,10 +102,9 @@
       </section>
 
       <section class="wrap section" id="health">
-        <div class="section-head"><div><p class="kicker">DIAGNOSTICS</p><h2>连通性自检</h2><p class="muted">读取 Actions 最近一次端点测速报告，并在浏览器里实际试探一次 Cloudflare 与订阅文件。</p></div></div>
-
+        <div class="section-head"><div><p class="kicker">DIAGNOSTICS</p><h2>连通性自检</h2><p class="muted">读取最近一次端点测速报告，并在浏览器里实际试探 Cloudflare 与订阅文件。</p></div></div>
         <div class="card step">
-          <div class="step-head"><span>03</span><div><h3>自检与排查提示</h3><p>探测由 Runner 完成（QUIC 版本协商），失败时会给出端口、SNI、内核版本等具体方向。</p></div></div>
+          <div class="step-head"><span>03</span><div><h3>自检与排查提示</h3><p>探测由 Runner 完成；可选的真实隧道验证会剔除“QUIC 回包但无法建隧道”的端点。</p></div></div>
           <div class="account-actions">
             <button type="button" class="btn btn-primary" id="runCheck">运行自检</button>
             <span class="hint" id="checkMeta">尚未运行</span>
@@ -94,6 +113,7 @@
             <div class="check-row"><span class="dot"></span><div><b>等待自检</b><p>点击“运行自检”开始检测订阅文件、账号文件、端点测速与本机直连情况。</p></div></div>
           </div>
           <div class="table-wrap" id="healthTable"></div>
+          <div class="table-wrap" id="healthTrend"></div>
           <div class="hint-block" id="healthHints"></div>
         </div>
       </section>
@@ -101,25 +121,31 @@
       <section class="wrap section" id="how">
         <div class="section-head"><div><p class="kicker">HOW</p><h2>工作原理</h2></div></div>
         <div class="grid-3">
-          <article class="card mini"><span>01</span><h3>Actions 注册设备</h3><p>工作流在 GitHub Runner 中运行 usque 完成 WARP/MASQUE 设备注册，密钥只在 Runner 与产物中短暂存在。</p></article>
-          <article class="card mini"><span>02</span><h3>测速 + 生成</h3><p><code>scripts/generate.py</code> 批量探测端点、按延迟排序并剔除不可达端口，再输出订阅 YAML 与 masque:// 分享链接。</p></article>
-          <article class="card mini"><span>03</span><h3>静态站点托管</h3><p>YAML 提交到仓库，由 GitHub Pages 与 gh-proxy 镜像提供订阅；页面只做读取与预览。</p></article>
+          <article class="card mini"><span>01</span><h3>Actions 注册设备</h3><p>Runner 运行 usque 完成 WARP/MASQUE 设备注册；可复用已有账号，避免频繁注册触发风控。</p></article>
+          <article class="card mini"><span>02</span><h3>分级探测 + 生成</h3><p>QUIC 版本协商判断 UDP 可达，mihomo Alpha 逐节点验证真实隧道；按入口 IP 分层竞速。</p></article>
+          <article class="card mini"><span>03</span><h3>token 订阅托管</h3><p>订阅路径带 128 bit 随机 token，轮换即作废旧链接；静态页读取订阅地址并预览。</p></article>
         </div>
       </section>
 
       <section class="wrap section" id="faq">
         <div class="section-head"><div><p class="kicker">FAQ</p><h2>常见问题</h2></div></div>
         <div class="faq">
-          <details><summary>为什么用 GitHub Actions？</summary><p>Cloudflare 注册接口不允许浏览器跨域调用，而 GitHub Actions 的 Runner 是服务端环境，可以直接运行 usque 完成注册。生成的 YAML 提交回仓库后，GitHub Pages 就能作为公开订阅源，不需要 Cloudflare Worker。</p></details>
-          <details><summary>点了“一键清空”后，为什么重新打开还会出现？</summary><p>旧版本只清空了当前页面，刷新后仍会自动拉取 <code>configs/usque-config.json</code> 回填。现在清空后会写入浏览器本地标记（localStorage），下次打开保持空白；按钮会变成“恢复生成信息”，点一下即可重新载入订阅地址与已发布配置。</p></details>
-          <details><summary>测速是怎么做的？</summary><p>Runner 对官方端点池并发探测：向每个端点发送一个不支持的 QUIC 版本号，套出 Version Negotiation 回包，以此判断 UDP 上是否真的可连，并取最快一次作为延迟。已验证的按延迟升序写入订阅，超阈值或无响应的剔除。</p></details>
-          <details><summary>订阅链接格式？</summary><p id="faqSubUrl">Actions 生成的订阅地址会随仓库自动确定。</p></details>
+          <details><summary>为什么用 GitHub Actions？</summary><p>Cloudflare 注册接口不允许浏览器跨域调用，Runner 是服务端环境，可以直接运行 usque 完成注册。生成的 YAML 发布到 Pages 后即可作为订阅源。</p></details>
+          <details><summary>token 路径是访问控制吗？</summary><p>不是。公开仓库里任何人都能读到 <code>configs/subscription.json</code>，token 只防止搜索引擎和扫描器猜到路径。如需真正的访问控制，请把仓库设为私有，或自行部署带鉴权的 Worker。轮换 token 可让旧链接立即失效。</p></details>
+          <details><summary>探测是怎么做的？</summary><p>默认用 QUIC 版本协商判断 UDP 可达；勾选 verify_tunnel 后，Runner 会下载 mihomo Alpha，对每个节点发真实请求，只有拿到 2xx 才算“隧道已验证”。endpoints.json 里标记了社区实测“回包但握手失败”的网段，默认剔除。</p></details>
+          <details><summary>支持哪些客户端？</summary><p>Clash / Mihomo（需 Alpha 内核）、Shadowrocket（用 masque:// 链接）、sing-box（用生成的 JSON）。Surge、Quantumult X、Stash 不支持 MASQUE 或 dialer-proxy。</p></details>
+          <details><summary>点了“一键清空”后还会出现吗？</summary><p>不会。清空会写入浏览器本地标记，刷新后保持空白；点“恢复生成信息”可重新载入。</p></details>
           <details><summary>合规说明</summary><p>非官方项目，与 Cloudflare、Amnezia 无关联。使用 WARP 请遵守 Cloudflare 条款与所在地区法律。</p></details>
         </div>
       </section>
     </main>
     <footer class="footer"><div class="wrap"><strong>Warp-Masque free · WARP Config Generator</strong><span>静态前端 + GitHub Actions 云端生成</span><span>非官方项目</span></div></footer>
+
+    <div class="modal" id="qrModal" hidden>
+      <div class="modal-card"><h3>扫码导入订阅</h3><img id="qrImage" alt="订阅二维码" /><p class="hint" id="qrUrl"></p><button type="button" class="btn btn-mini" id="qrClose">关闭</button></div>
+    </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/qrcode.min.js" defer></script>
     <script src="assets/template.js" defer></script>
     <script src="assets/app.js" defer></script>
   </body>
