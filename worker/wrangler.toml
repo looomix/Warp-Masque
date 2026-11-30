@@ -1,0 +1,7 @@
+name = "warp-masque-sub-guard"
+main = "src/index.js"
+compatibility_date = "2026-11-30"
+
+[[kv_namespaces]]
+binding = "SUB_KV"
+id = "替换为你的 KV 命名空间 ID"

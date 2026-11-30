@@ -8,19 +8,62 @@ on:
         required: false
         default: gh-actions
       commit:
-        description: 手动勾选：把含私钥的 YAML/JSON 提交到仓库（页面订阅才会更新）
+        description: 把含私钥的文件提交到仓库（页面订阅才会更新）
         type: boolean
         required: false
         default: false
       probe:
-        description: 生成前测速并按延迟排序（关闭则发布全部端点）
+        description: 生成前测速并按延迟排序
         type: boolean
         required: false
         default: true
+      verify_tunnel:
+        description: 用 mihomo Alpha 逐节点验证真实隧道握手（较慢，但能剔除"回包但连不上"）
+        type: boolean
+        required: false
+        default: false
       max_latency:
-        description: 延迟阈值（毫秒），超过的端点不写入订阅
+        description: 延迟阈值（毫秒）
         required: false
         default: '1200'
+      node_count:
+        description: 候选节点数量（0 = 全部 56 个；推荐 13/32/48）
+        required: false
+        default: '0'
+      transport:
+        description: MASQUE 传输模式
+        type: choice
+        required: false
+        default: h3
+        options: [h3, h2]
+      h2_pool:
+        description: H2 模式使用扩展地址池（候选更多，需自行测速筛选）
+        type: boolean
+        required: false
+        default: false
+      sni_pool:
+        description: SNI 候选池（逗号分隔，按节点轮换；留空用默认）
+        required: false
+        default: ''
+      chain_proxy:
+        description: 二级代理 URL（逗号分隔，http:// 或 socks5://；留空直连）
+        required: false
+        default: ''
+      rotate_token:
+        description: 轮换订阅 token（旧订阅链接立即失效）
+        type: boolean
+        required: false
+        default: false
+      legacy_path:
+        description: 同时发布固定路径 configs/warp-masque.yaml（兼容旧订阅，但任何人都能猜到）
+        type: boolean
+        required: false
+        default: false
+      reuse_config:
+        description: 复用仓库中现有的 usque-config.json（避免频繁注册触发风控）
+        type: boolean
+        required: false
+        default: false
       retention_days:
         description: artifact 保留天数
         required: false
@@ -36,12 +79,20 @@ concurrency:
 jobs:
   generate:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: 检出仓库
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: 运行生成逻辑回归测试
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml pytest
+          python3 -m pytest tests -q
+
       - name: 下载 usque（带重试）
+        if: ${{ inputs.reuse_config != true }}
         shell: bash
         run: |
           set -euo pipefail
@@ -57,6 +108,7 @@ jobs:
           chmod +x usque
 
       - name: 注册 WARP 设备
+        if: ${{ inputs.reuse_config != true }}
         shell: bash
         env:
           DEVICE_NAME: ${{ inputs.device_name || 'gh-actions' }}
@@ -64,60 +116,120 @@ jobs:
           set -euo pipefail
           ./usque register -a -n "$DEVICE_NAME"
           test -s config.json
-          python3 - <<'PY'
-          import json
-          c = json.load(open('config.json'))
-          print('endpoint_v4 =', c.get('endpoint_v4'))
-          print('ipv4 =', c.get('ipv4'))
-          print('ipv6 =', c.get('ipv6'))
-          PY
+          python3 -c "import json; c=json.load(open('config.json')); print('ipv4 =', c.get('ipv4'))"
 
-      - name: 测速 + 生成订阅
+      - name: 复用已有账号配置
+        if: ${{ inputs.reuse_config == true }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s configs/usque-config.json || { echo "::error::勾选了 reuse_config，但仓库里没有 configs/usque-config.json"; exit 1; }
+          cp configs/usque-config.json config.json
+          python3 -c "import json; c=json.load(open('config.json')); print('复用账号 ipv4 =', c.get('ipv4'))"
+
+      - name: 下载 mihomo Alpha（配置校验 / 隧道验证）
+        shell: bash
+        run: |
+          set -euo pipefail
+          ASSET=$(curl -fsSL --retry 3 -H "Authorization: Bearer ${{ github.token }}" \
+            https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/Prerelease-Alpha \
+            | jq -r '.assets[].browser_download_url' | grep -E 'mihomo-linux-amd64-(alpha|compatible)' | head -n1)
+          test -n "$ASSET" || { echo "::error::找不到 mihomo Alpha 下载链接"; exit 1; }
+          curl -fsSL --retry 3 -o mihomo.gz "$ASSET"
+          gzip -dc mihomo.gz > mihomo
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: 生成订阅（第一轮）
         shell: bash
         env:
           PROBE: ${{ inputs.probe }}
           MAX_LATENCY: ${{ inputs.max_latency || '1200' }}
+          NODE_COUNT: ${{ inputs.node_count || '0' }}
+          TRANSPORT: ${{ inputs.transport || 'h3' }}
+          H2_POOL: ${{ inputs.h2_pool }}
+          SNI_POOL: ${{ inputs.sni_pool }}
+          CHAIN_PROXY: ${{ inputs.chain_proxy }}
+          ROTATE_TOKEN: ${{ inputs.rotate_token }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "${MAX_LATENCY}")
-          if [ "${PROBE:-true}" = "false" ]; then ARGS+=(--no-probe); fi
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY")
+          [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
+          [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
+          [ "${ROTATE_TOKEN:-false}" = "true" ] && ARGS+=(--rotate-token)
+          echo "OLD_TOKEN=$(python3 -c 'import json;print((json.load(open("configs/subscription.json")) if __import__("os").path.exists("configs/subscription.json") else {}).get("token",""))')" >> "$GITHUB_ENV"
           python3 scripts/generate.py config.json dist "${ARGS[@]}"
-          mkdir -p configs
-          cp dist/warp-masque.yaml configs/warp-masque.yaml
-          cp config.json configs/usque-config.json
-          cp config.json dist/usque-config.json
-          for extra in warp-masque-links.txt health.json meta.json; do
-            cp "dist/$extra" "configs/$extra"
-          done
-          test -s dist/warp-masque.yaml
-          test -s dist/warp-masque-links.txt
+
+      - name: 真实隧道握手验证（可选）
+        if: ${{ inputs.verify_tunnel == true && inputs.probe != false }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_tunnel.py config.json dist/health.json dist/verification.json --mihomo ./mihomo --workers 4 --timeout 8
           python3 - <<'PY'
           import json
-          h = json.load(open('dist/health.json'))
-          print(f"发布 {h.get('published')} 个节点（已验证 {h.get('verified')}，未验证 {h.get('unverified')}）")
+          v = json.load(open('dist/verification.json'))
+          print(f"隧道验证通过 {v['passed']}/{v['total']}")
+          if v['passed'] == 0:
+              print("::warning::没有任何节点完成真实隧道握手；请检查 Runner 出口或 SNI/MTU")
           PY
 
-      - name: 校验订阅配置
+      - name: 生成订阅（第二轮，合并隧道验证结果）
+        if: ${{ inputs.verify_tunnel == true && inputs.probe != false }}
+        shell: bash
+        env:
+          MAX_LATENCY: ${{ inputs.max_latency || '1200' }}
+          NODE_COUNT: ${{ inputs.node_count || '0' }}
+          TRANSPORT: ${{ inputs.transport || 'h3' }}
+          H2_POOL: ${{ inputs.h2_pool }}
+          SNI_POOL: ${{ inputs.sni_pool }}
+          CHAIN_PROXY: ${{ inputs.chain_proxy }}
+        run: |
+          set -euo pipefail
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --verification-file dist/verification.json)
+          [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
+          # token 从第一轮结果继承，避免二次生成时再随机一次
+          TOKEN=$(python3 -c 'import json;print(json.load(open("dist/subscription.json"))["token"])')
+          ARGS+=(--sub-token "$TOKEN")
+          python3 scripts/generate.py config.json dist "${ARGS[@]}"
+
+      - name: 校验订阅结构
         shell: bash
         run: |
           set -euo pipefail
           python3 -m pip install --quiet pyyaml
           python3 scripts/validate.py dist/warp-masque.yaml
+          python3 -c 'import json;json.load(open("dist/warp-masque.sing-box.json"));print("sing-box JSON 校验通过")'
 
-      - name: 连通性自检（失败时输出排查提示）
+      - name: 用 mihomo Alpha 真实加载校验
         shell: bash
         run: |
           set -euo pipefail
+          ./mihomo -t -f dist/warp-masque.yaml || { echo "::error::mihomo 无法加载生成的订阅"; exit 1; }
+          echo "mihomo -t 校验通过"
+
+      - name: 复制到 configs（供 Pages 发布）
+        shell: bash
+        env:
+          LEGACY_PATH: ${{ inputs.legacy_path }}
+        run: |
+          set -euo pipefail
+          mkdir -p configs
+          cp config.json configs/usque-config.json
+          cp dist/warp-masque-links.txt dist/warp-masque.sing-box.json dist/health.json dist/health-history.json dist/meta.json dist/subscription.json configs/
+          cp dist/sub-*.yaml configs/
+          if [ "${LEGACY_PATH:-false}" = "true" ]; then cp dist/warp-masque.yaml configs/warp-masque.yaml; fi
+          # 轮换 token 后删除旧路径，避免旧链接继续可用
+          if [ -n "${OLD_TOKEN:-}" ] && [ "$OLD_TOKEN" != "$(python3 -c 'import json;print(json.load(open("configs/subscription.json"))["token"])')" ]; then
+            rm -f "configs/sub-${OLD_TOKEN}.yaml"
+            echo "旧订阅路径 configs/sub-${OLD_TOKEN}.yaml 已删除"
+          fi
           python3 - <<'PY'
           import json
-          h = json.load(open('dist/health.json'))
-          print(f"探测结果: 已验证 {h.get('verified')}/{h.get('total')}，未验证 {h.get('unverified')}，剔除 {h.get('dropped')}")
-          for p in h.get('ports', []):
-              print(f"  端口 {p['port']}: 成功 {p['ok']} / 失败 {p['fail']}")
-          for hint in h.get('hints', []):
-              print("提示:", hint)
-          if h.get('verified', 0) == 0:
-              print("::warning::本次没有任何端点通过 QUIC 探测，订阅已按全量端点发布，请检查 Runner 出口是否允许 UDP")
+          h = json.load(open('configs/health.json'))
+          m = json.load(open('configs/meta.json'))
+          print(f"发布 {h['published']} 个节点（已验证 {h['verified']}，tunnel {h['tiers']['tunnel']}）")
+          print("订阅路径:", m['subscriptionPath'])
           PY
 
       - name: 提交订阅配置（需勾选 commit）
@@ -125,11 +237,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "警告：本次提交包含 WARP 私钥，请勿公开转发订阅"
+          echo "警告：本次提交包含 WARP 私钥，请勿公开转发订阅链接"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add configs/warp-masque.yaml configs/usque-config.json \
-                  configs/warp-masque-links.txt configs/health.json configs/meta.json
+          git add -A configs/
           if git diff --cached --quiet; then
             echo "配置无变化，无需提交"
           else

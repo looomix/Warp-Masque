@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""真实隧道握手验证：用 mihomo Alpha 逐节点建立 MASQUE 出站并发起 HTTP 请求。
+
+QUIC Version Negotiation 只能证明 UDP 可达，不能证明可以登录 WARP。
+本脚本对每个待发布节点生成一份单节点配置，启动 mihomo，通过 mixed-port
+请求一个生成 204 的 URL，只有拿到 2xx 才算「tunnel 已验证」。
+
+Usage:
+    python3 scripts/verify_tunnel.py <config.json> <health.json> <out.json> \
+        --mihomo /path/to/mihomo [--limit 56] [--workers 4] [--timeout 8]
+"""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import generate as g  # noqa: E402
+
+TEST_URL = "https://www.gstatic.com/generate_204"
+
+
+def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
+    proxy = {
+        "name": "verify", "type": "masque", "server": node["server"],
+        "port": node["port"], "private-key": cfg["privateKey"],
+        "public-key": cfg["publicKey"], "ip": cfg["ipv4"],
+        "uri": "https://cloudflareaccess.com", "mtu": mtu, "udp": True,
+        "remote-dns-resolve": True, "sni": sni,
+    }
+    if cfg.get("ipv6"):
+        proxy["ipv6"] = cfg["ipv6"]
+    return {
+        "mode": "rule", "allow-lan": False,
+        "mixed-port": mixed_port, "external-controller": "127.0.0.1:%d" % controller_port,
+        "dns": {"enable": True, "ipv6": False, "enhanced-mode": "fake-ip",
+                "fake-ip-range": "198.18.0.1/16",
+                "default-nameserver": ["223.5.5.5"],
+                "nameserver": ["https://223.5.5.5/dns-query"]},
+        "proxies": [proxy],
+        "proxy-groups": [{"name": "select", "type": "select", "proxies": ["verify"]}],
+        "rules": ["MATCH,select"],
+    }
+
+
+def wait_controller(port, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/version" % port, timeout=1) as res:
+                if res.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(0.2)
+    return False
+
+
+def test_proxy(port, timeout, test_url):
+    """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。"""
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port,
+                                     "https": "http://127.0.0.1:%d" % port})
+    )
+    started = time.perf_counter()
+    try:
+        with opener.open(test_url, timeout=timeout) as res:
+            return (200 <= res.status < 400), round((time.perf_counter() - started) * 1000), None
+    except Exception as exc:
+        return False, None, (str(exc)[:100] or type(exc).__name__)
+
+
+def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot):
+    result = {"server": node["server"], "port": node["port"],
+              "tier": node.get("tier"), "ok": False, "latencyMs": None, "error": None}
+    mixed_port = 18000 + index
+    controller_port = 19000 + index
+    tmpdir = os.path.join(workroot, "node-%d" % index)
+    os.makedirs(tmpdir, exist_ok=True)
+    config_path = os.path.join(tmpdir, "config.yaml")
+    with open(config_path, "w", encoding="utf-8") as handle:
+        json.dump(single_node_config(cfg, node, sni, mixed_port, controller_port, mtu), handle,
+                  ensure_ascii=False, indent=2)
+    binary = shutil.which(mihomo) or mihomo
+    proc = subprocess.Popen([binary, "-d", tmpdir, "-f", config_path],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        if not wait_controller(controller_port, timeout):
+            result["error"] = "mihomo 启动超时"
+            return result
+        ok, latency, error = test_proxy(mixed_port, timeout, test_url)
+        result.update(ok=ok, latencyMs=latency, error=error)
+        return result
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="mihomo Alpha 真实隧道握手验证")
+    parser.add_argument("config", help="usque config.json")
+    parser.add_argument("health", help="generate.py 生成的 health.json")
+    parser.add_argument("output", help="验证结果 JSON 输出路径")
+    parser.add_argument("--mihomo", default="mihomo", help="mihomo Alpha 二进制路径")
+    parser.add_argument("--limit", type=int, default=0, help="最多验证 N 个节点（0 = 全部）")
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument("--mtu", type=int, default=1280)
+    parser.add_argument("--sni", default=g.SNI)
+    parser.add_argument("--test-url", default=TEST_URL)
+    args = parser.parse_args()
+
+    cfg_in = g.load_config(args.config)
+    cfg = {"privateKey": str(cfg_in["private_key"]).strip(),
+           "publicKey": g.pem_body(cfg_in["endpoint_pub_key"]),
+           "ipv4": str(cfg_in["ipv4"]).strip(), "ipv6": str(cfg_in.get("ipv6") or "")}
+    health = g.read_json(args.health, {}) or {}
+    nodes = [n for n in health.get("nodes", []) if n.get("kept")]
+    if args.limit and args.limit > 0:
+        nodes = nodes[:args.limit]
+    if not nodes:
+        raise SystemExit("health.json 中没有待验证节点")
+
+    workroot = tempfile.mkdtemp(prefix="warp-verify-")
+    try:
+        with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
+            results = list(pool.map(
+                lambda pair: verify_one(*pair, cfg, args.mihomo, args.sni, args.mtu,
+                                        args.timeout, args.test_url, workroot),
+                enumerate(nodes),
+            ))
+    finally:
+        shutil.rmtree(workroot, ignore_errors=True)
+
+    payload = {"verifiedAt": g.utc_stamp(), "method": "mihomo-alpha-live-request",
+               "testUrl": args.test_url, "total": len(results),
+               "passed": sum(1 for r in results if r["ok"]), "nodes": results}
+    g.write_json(args.output, payload)
+    print("隧道验证: %d/%d 通过 -> %s" % (payload["passed"], payload["total"], args.output))
+
+
+if __name__ == "__main__":
+    main()
