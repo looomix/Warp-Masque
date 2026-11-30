@@ -104,6 +104,13 @@ def test_test_url_and_cc_options(cfg):
     assert auto["url"] == "https://example.com/generate_204"
 
 
+def test_network_h2_written(cfg):
+    h3 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "bbr", "h3")
+    h2 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "bbr", "h2")
+    assert "network: h2" not in h3
+    assert "network: h2" in h2
+
+
 def test_proxy_block_ipv6_quoted(cfg):
     block = g.proxy_block("n", "2606:4700:103::1", 443, cfg, "sni.example", 1280, [])
     assert "server: \"2606:4700:103::1\"" in block

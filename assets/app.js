@@ -306,8 +306,9 @@
     const a = state.account;
     const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
     const chainLine = chainList().length ? "\n    dialer-proxy: 链式出口" : "";
+    const networkLine = $("#network").value === "h2" ? "\n    network: h2" : "";
     const mtu = Number($("#mtu").value || 1280);
-    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${chainLine}`;
+    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${networkLine}${chainLine}`;
   }
   function buildGroups(names, byServer) {
     const ind = (values, n = 6) => values.map((v) => `${" ".repeat(n)}- ${v}`).join("\n");

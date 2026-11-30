@@ -161,9 +161,13 @@ jobs:
           set -euo pipefail
           ASSET=$(curl -fsSL --retry 3 -H "Authorization: Bearer ${{ github.token }}" \
             https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/Prerelease-Alpha \
-            | jq -r '.assets[].browser_download_url' | grep -E 'mihomo-linux-amd64-(alpha|compatible)' | head -n1)
-          test -n "$ASSET" || { echo "::error::找不到 mihomo Alpha 下载链接"; exit 1; }
-          curl -fsSL --retry 3 -o mihomo.gz "$ASSET"
+            | jq -r '.assets[].browser_download_url' \
+            | grep -E 'mihomo-linux-amd64(-compatible)?-alpha-[^/]+\.gz$' | head -n1)
+          test -n "$ASSET" || { echo "::error::找不到 mihomo Alpha 的 linux-amd64 .gz 资产"; exit 1; }
+          echo "下载 mihomo: $ASSET"
+          curl -fsSL --retry 3 --retry-delay 3 -o mihomo.gz "$ASSET"
+          MAGIC=$(od -An -tx1 -N2 mihomo.gz | tr -d ' \n')
+          test "$MAGIC" = "1f8b" || { echo "::error::下载内容不是 gzip 格式（magic=$MAGIC）"; exit 1; }
           gzip -dc mihomo.gz > mihomo
           chmod +x mihomo
           ./mihomo -v

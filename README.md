@@ -1,6 +1,8 @@
 # Cloudflare WARP 配置生成器（Warp-Masque free）
 
-用 GitHub Actions 在服务端注册/复用 WARP 设备，分级探测并真实验证 MASQUE 端点，生成 Clash / Mihomo、sing-box 与 `masque://` 配置。静态页面即可使用；需要更强隔离时可加 Deploy 一个可选 Worker 保护订阅。
+用 GitHub Actions 在服务端注册/复用 WARP 设备，分级探测并真实验证 MASQUE 端点，生成 Clash / Mihomo 与 `masque://` 配置。静态页面即可使用；需要更强隔离时可加 Deploy 一个可选 Worker 保护订阅。
+
+> 客户端注意：带 WARP 私钥的 MASQUE 是 **mihomo Alpha 专有扩展**，官方 sing-box 内核无法加载。仓库里的 `*.sing-box.json` 是同内容的 mihomo JSON 格式导出，需支持该扩展的分支内核才能用；日常请直接导入 YAML。
 
 ## 功能
 
@@ -11,7 +13,7 @@
 | 分级探测 | QUIC 版本协商判断 UDP 可达；TLS 探测判断 H2；`endpoints.json` 中“回包但握手失败”的网段默认剔除 |
 | 真实隧道验证 | 勾选 `verify_tunnel` 后，Runner 下载 mihomo Alpha，逐节点发真实 HTTP 请求，只有 2xx 才升级为 `tunnel` 级节点 |
 | 分层竞速 | 每个入口 IP 先选最快端口，`自动选择` 只在入口组之间竞速；`lazy: true` + 300s / 50ms / 3000ms 参数 |
-| 多客户端输出 | Mihomo YAML、sing-box 原生 JSON、`masque://` 链接（参数对齐 Shadowrocket：逗号不转义、`cc` 留空、带 `flag`） |
+| 多客户端输出 | Mihomo YAML、同内容 mihomo JSON 导出（官方 sing-box 不支持 WARP MASQUE）、`masque://` 链接（参数对齐 Shadowrocket：逗号不转义、`cc` 留空、带 `flag`） |
 | 分流规则 | MRS 规则集 + ACL4SSR 补充源 + GEOIP LAN/CN + AI / 流媒体策略组；AI 服务域名内联优先匹配 |
 | 订阅保护 | 订阅路径带 128 bit 随机 token；`rotate_token` 轮换后旧路径立即删除；可选 Worker 提供独立签名 token 与密码保护 |
 | 配置校验 | `validate.py` 做结构 + 策略组/规则引用完整性检查；流水线再用 `mihomo -t` 真实加载；`pytest` 回归测试随工作流运行 |
