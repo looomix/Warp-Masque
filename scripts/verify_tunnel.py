@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,18 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
         "proxy-groups": [{"name": "select", "type": "select", "proxies": ["verify"]}],
         "rules": ["MATCH,select"],
     }
+
+
+def has_ipv6_egress(probe_host="2606:4700:103::2"):
+    """本机是否有 IPv6 出口；没有时无法验证 v6 节点，只能标记跳过。"""
+    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+    try:
+        sock.connect((probe_host, 443))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
 
 
 def wait_controller(port, timeout):
@@ -145,22 +158,34 @@ def main():
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
 
     workroot = tempfile.mkdtemp(prefix="warp-verify-")
+    v6_ok = has_ipv6_egress()
+    if not v6_ok:
+        print("本机没有 IPv6 出口：IPv6 节点标记为跳过（不计失败、不剔除）")
+    pending = [(i, node) for i, node in enumerate(nodes)
+               if v6_ok or ":" not in node["server"]]
+    skipped = [{"server": node["server"], "port": node["port"], "tier": node.get("tier"),
+                "ok": None, "skipped": True, "latencyMs": None,
+                "error": "本机无 IPv6 出口，未验证"}
+               for node in nodes if not (v6_ok or ":" not in node["server"])]
     try:
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             results = list(pool.map(
                 lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
                                         snis[pair[0] % len(snis)], args.mtu,
                                         args.timeout, args.test_url, workroot),
-                enumerate(nodes),
+                pending,
             ))
     finally:
         shutil.rmtree(workroot, ignore_errors=True)
+    results += skipped
 
     payload = {"verifiedAt": g.utc_stamp(), "method": "mihomo-alpha-live-request",
                "testUrl": args.test_url, "total": len(results),
-               "passed": sum(1 for r in results if r["ok"]), "nodes": results}
+               "passed": sum(1 for r in results if r["ok"]),
+               "skipped": len(skipped), "nodes": results}
     g.write_json(args.output, payload)
-    print("隧道验证: %d/%d 通过 -> %s" % (payload["passed"], payload["total"], args.output))
+    print("隧道验证: %d/%d 通过，跳过 %d -> %s" %
+          (payload["passed"], payload["total"], payload["skipped"], args.output))
 
 
 if __name__ == "__main__":

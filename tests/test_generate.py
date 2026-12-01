@@ -94,6 +94,27 @@ def test_verification_overrides_known_bad(ep):
     assert result[0]["reason"] is None
 
 
+def test_full_pool_is_56(ep):
+    """默认（count=0）必须覆盖端点池全部组合：8 入口 × 7 端口 = 56。"""
+    nodes = g.build_candidates(ep, count=0)
+    assert len(nodes) == 56
+    assert len({n for n in nodes}) == 56
+
+
+def test_verification_skipped_keeps_node(ep):
+    """Runner 无 IPv6 出口时 v6 节点应跳过而不是被剔除。"""
+    nodes = [{"server": "2606:4700:103::1", "port": 443, "tier": "quic_only",
+              "kept": True, "verified": False, "latencyMs": None,
+              "reason": "Runner 无 IPv6 出口"}]
+    verification = {"nodes": [{"server": "2606:4700:103::1", "port": 443,
+                               "ok": None, "skipped": True,
+                               "error": "本机无 IPv6 出口，未验证"}]}
+    result, passed, failed = g.apply_verification(nodes, verification)
+    assert (passed, failed) == (0, 0)
+    assert result[0]["kept"] is True
+    assert result[0]["tier"] == "quic_only"
+
+
 def test_cc_option(cfg):
     block = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "cubic")
     assert "congestion-controller: cubic" in block

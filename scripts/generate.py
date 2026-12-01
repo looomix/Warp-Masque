@@ -322,6 +322,11 @@ def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
 
 
 def apply_verification(nodes, verification, max_latency=None):
+    """合并真实隧道验证结果。
+
+    ok=True 升级为 tunnel 级；ok=False 剔除；ok=None / skipped 表示 Runner 没有
+    对应网络的出口（例如没有 IPv6 时无法验证 v6 节点），保持原有判定不动。
+    """
     if not verification:
         return nodes, 0, 0
     ok_map = {"%s:%s" % (v.get("server"), v.get("port")): v
@@ -330,6 +335,9 @@ def apply_verification(nodes, verification, max_latency=None):
     for node in nodes:
         hit = ok_map.get("%s:%s" % (node["server"], node["port"]))
         if not hit:
+            continue
+        if hit.get("skipped") or hit.get("ok") is None:
+            node["tunnelVerified"] = None
             continue
         if hit.get("ok"):
             latency = hit.get("latencyMs", node.get("latencyMs"))
@@ -373,8 +381,10 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
         hints.append("endpoints.json 标记了 %d 个“回包但握手失败”网段，已剔除。" %
                      len(ep["known_bad_segments"]))
     if tunnel.get("enabled"):
-        hints.append("真实隧道握手验证：通过 %d / 失败 %d；tunnel 级节点优先。" %
-                     (tunnel.get("passed", 0), tunnel.get("failed", 0)))
+        skipped = int(tunnel.get("skipped") or 0)
+        hints.append("真实隧道握手验证：通过 %d / 失败 %d%s；tunnel 级节点优先。" %
+                     (tunnel.get("passed", 0), tunnel.get("failed", 0),
+                      "，跳过 %d（Runner 无对应出口）" % skipped if skipped else ""))
     hints.append(KERNEL_HINT)
     hints.append("若订阅导入后全部超时：核对 SNI、系统时间误差 < 60 秒、MTU。")
     return {
@@ -571,7 +581,8 @@ def main():
     parser.add_argument("--max-latency", type=int, default=1200)
     parser.add_argument("--timeout", type=float, default=1.6)
     parser.add_argument("--top", type=int, default=0, help="只保留最快的前 N 个节点")
-    parser.add_argument("--count", type=int, default=0, help="候选节点数量（0 = 全部）")
+    parser.add_argument("--count", type=int, default=0,
+                        help="节点数量上限（0 = 端点池全部组合，默认 8 入口 × 7 端口 = 56）")
     parser.add_argument("--transport", choices=("h3", "h2"), default="h3")
     parser.add_argument("--h2-pool", action="store_true", help="H2 模式使用扩展地址池")
     parser.add_argument("--custom-endpoint", action="append", default=[], help="附加 Endpoint，可重复")
@@ -628,6 +639,7 @@ def main():
         if verification:
             nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
                 nodes, verification, args.max_latency)
+            tunnel["skipped"] = int(verification.get("skipped") or 0)
 
     kept = [(n["server"], n["port"]) for n in nodes if n["kept"]]
     selected = kept or candidates
