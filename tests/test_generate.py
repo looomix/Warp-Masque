@@ -179,3 +179,14 @@ def test_token_rotation(tmp_path):
     rotated = g.resolve_token(str(tmp_path), True)
     assert rotated != "a" * 32
     assert len(rotated) == 32
+
+
+def test_token_reused_across_runs(tmp_path):
+    """CI 的 dist/ 每次是空的，token 必须从已发布的 configs/ 继承，订阅地址不能变。"""
+    outdir = tmp_path / "dist"
+    published = tmp_path / "configs"
+    outdir.mkdir()
+    published.mkdir()
+    g.write_json(str(published / "subscription.json"), {"token": "b" * 32})
+    assert g.resolve_token(str(outdir), False, [str(published)]) == "b" * 32
+    assert g.resolve_token(str(outdir), True, [str(published)]) != "b" * 32
