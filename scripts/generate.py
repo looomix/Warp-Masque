@@ -552,10 +552,20 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6,
 
 # ------------------------------------------------------------------ token ---
 
-def resolve_token(outdir, rotate):
-    previous = read_json(os.path.join(outdir, "subscription.json"), {}) or {}
-    token = str(previous.get("token") or "")
-    if rotate or not token or not re.fullmatch(r"[a-f0-9]{32}", token):
+def resolve_token(outdir, rotate, fallbacks=()):
+    """复用已发布的 token，避免每次运行都换订阅地址。
+
+    CI 里 outdir（dist/）每次都是空的，所以还要看仓库里已发布的
+    configs/subscription.json，只有显式 --rotate-token 才换新地址。
+    """
+    token = ""
+    for base in (outdir,) + tuple(fallbacks):
+        data = read_json(os.path.join(base, "subscription.json"), {}) or {}
+        candidate = str(data.get("token") or "")
+        if re.fullmatch(r"[a-f0-9]{32}", candidate):
+            token = candidate
+            break
+    if rotate or not token:
         token = os.urandom(16).hex()
     return token
 
@@ -664,7 +674,8 @@ def main():
     if not kept:
         health["fallback"] = True
 
-    token = args.sub_token or resolve_token(outdir, args.rotate_token)
+    token = args.sub_token or resolve_token(outdir, args.rotate_token,
+                                            [os.path.join(ROOT, "configs")])
     with open(os.path.join(outdir, "warp-masque.yaml"), "w", encoding="utf-8") as handle:
         handle.write(yaml_text)
     with open(os.path.join(outdir, "sub-%s.yaml" % token), "w", encoding="utf-8") as handle:
