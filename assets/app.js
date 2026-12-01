@@ -62,7 +62,6 @@
     endpoints: FALLBACK_ENDPOINTS,
     template: "",
     templateSource: "configs/base-template.yaml",
-    urlSource: "configs/warp-masque.yaml",
     wizard: { generate: false, subscribe: false, check: false },
   };
   let clearTimer = null;
@@ -144,12 +143,21 @@
   /* ---------------------------------------------------------- 订阅地址 --- */
 
   function subPath() {
-    return (state.subscription && state.subscription.path) || "configs/warp-masque.yaml";
+    return (state.subscription && state.subscription.path) || "";
   }
-  function subUrl() { return `${PAGES_BASE}/${subPath()}`; }
-  function mirrorUrl() { return `https://gh-proxy.com/${RAW_BASE}/${subPath()}`; }
-  function importUrl() { return `clash://install-config?url=${encodeURIComponent(subUrl())}`; }
+  function subUrl() { const path = subPath(); return path ? `${PAGES_BASE}/${path}` : ""; }
+  function mirrorUrl() { const path = subPath(); return path ? `https://gh-proxy.com/${RAW_BASE}/${path}` : ""; }
+  function importUrl() {
+    const url = subUrl();
+    return url ? `clash://install-config?url=${encodeURIComponent(url)}` : "";
+  }
   function fillAddresses() {
+    if (!subPath()) {
+      blankAddresses();
+      const remote = $("#subRemote");
+      if (remote) remote.placeholder = "尚未发布订阅：运行 Actions 并勾选 commit";
+      return;
+    }
     $("#subRemote").value = subUrl();
     $("#subMirror").value = mirrorUrl();
     $("#clashImport").value = importUrl();
@@ -534,12 +542,15 @@
     const rows = [];
     const hints = [];
     const begun = performance.now();
-    const yaml = await fetchText(subPath(), 8000);
+    const yaml = subPath() ? await fetchText(subPath(), 8000) : "";
     const cost = Math.round(performance.now() - begun);
     if (yaml) {
       const nodes = (yaml.match(/type:\s*masque/g) || []).length;
       rows.push(checkRow("ok", "订阅文件可访问", `${subUrl()} · ${cost}ms · ${nodes} 个 masque 节点`));
       completeWizard("subscribe");
+    } else if (!subPath()) {
+      rows.push(checkRow("fail", "尚未发布订阅", "没有读到 configs/subscription.json：运行 Actions 并勾选 commit，或在下方本地生成。"));
+      hints.push("订阅地址含随机 token；发布后以 configs/subscription.json 里的 path 为准。");
     } else {
       rows.push(checkRow("fail", "订阅文件读取失败", `${subUrl()} 不可读，确认 Actions 勾选了 commit，或仓库设为私有后改用本地生成。`));
       hints.push("订阅地址含随机 token；以 configs/subscription.json 里的 path 为准。");
@@ -780,14 +791,12 @@
     const sub = await fetchJson("configs/subscription.json");
     if (sub && sub.path && /^configs\/sub-[a-f0-9]{32}\.yaml$/.test(sub.path)) {
       state.subscription = sub;
-      state.urlSource = sub.path;
     }
     try {
       const res = await fetch(`configs/usque-config.json?t=${stamp}`, { cache: "no-store" });
       if (res.ok) account = await res.json();
     } catch { /* 可能未公开 */ }
-    const path = state.subscription ? state.subscription.path : "configs/warp-masque.yaml";
-    yaml = await fetchText(path);
+    yaml = subPath() ? await fetchText(subPath()) : "";
     if (!account && !yaml) {
       status("未找到已发布的配置。请运行 Actions（开启 commit）或手动粘贴账号。", true);
       fillAddresses();
