@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T01:50:10Z",
-  "generatedAtLocal": "2026-12-01 09:50:10",
+  "generatedAt": "2026-12-01T01:53:50Z",
+  "generatedAtLocal": "2026-12-01 09:53:50",
   "nodes": 56,
   "verified": 28,
   "unverified": 28,
@@ -10,8 +10,8 @@
   "token": "68b460a4bc2e974cf15a41beaae9f1ad",
   "bestEndpoint": {
     "server": "162.159.198.1",
-    "port": 4443,
-    "latencyMs": 660
+    "port": 443,
+    "latencyMs": 700
   },
   "tunnel": {
     "enabled": true,
