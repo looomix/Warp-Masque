@@ -1,5 +1,5 @@
 /**
- * Warp-Masque 订阅保护 Worker（可选）
+ * Warp Masque 订阅保护 Worker（可选）
  *
  * 作用：
  *  - 订阅链接带 HMAC 签名 token，可一键轮换；不公开 GitHub Pages 的真实路径。
@@ -115,7 +115,7 @@ function loginPage() {
   return page("登录", `<div class="card"><form method="post" action="/api/login"><input type="password" name="password" placeholder="管理密码" required><button>登录</button></form></div>`);
 }
 function adminPage(config, subUrl) {
-  return page("Warp-Masque 订阅管理", `
+  return page("Warp Masque 订阅管理", `
 <div class="card"><h2>订阅链接</h2><p><code>${subUrl || "尚未配置回源地址"}</code></p>
 <p>链接有效期由 token 决定；轮换后所有旧链接立即失效。</p>
 <form method="post" action="/api/rotate"><button>轮换订阅 token</button></form></div>

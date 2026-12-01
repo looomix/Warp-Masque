@@ -32,7 +32,7 @@
     "zt-masque.cloudflareclient.com"
   ],
   "sources": [
-    "https://raw.githubusercontent.com/looomix/Warp-Masque-free/main/configs/endpoints.json",
-    "https://cdn.jsdelivr.net/gh/looomix/Warp-Masque-free@main/configs/endpoints.json"
+    "https://raw.githubusercontent.com/looomix/Warp-Masque/main/configs/endpoints.json",
+    "https://cdn.jsdelivr.net/gh/looomix/Warp-Masque@main/configs/endpoints.json"
   ]
 }

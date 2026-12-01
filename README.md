@@ -1,4 +1,4 @@
-# Warp-Masque-free
+# Warp Masque
 
 GitHub Actions 版 Cloudflare WARP 配置生成器：Runner 内注册或复用 WARP 设备，探测 MASQUE 端点，输出 **Mihomo（Clash.Meta）** 订阅与 **Shadowrocket** `masque://` 链接；附静态页面，可在浏览器本地转换账号 JSON、查看订阅与二维码。
 
