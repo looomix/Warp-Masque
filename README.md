@@ -1,8 +1,15 @@
 # Cloudflare WARP 配置生成器（Warp-Masque free）
 
-用 GitHub Actions 在服务端注册/复用 WARP 设备，分级探测并真实验证 MASQUE 端点，生成 Clash / Mihomo 与 `masque://` 配置。静态页面即可使用；需要更强隔离时可加 Deploy 一个可选 Worker 保护订阅。
+用 GitHub Actions 在服务端注册/复用 WARP 设备，分级探测并真实验证 MASQUE 端点，生成 **Mihomo / Clash.Meta** 订阅与 **Shadowrocket `masque://`** 链接。静态页面即可使用；需要更强隔离时可部署可选 Worker 保护订阅。
 
-> 客户端注意：带 WARP 私钥的 MASQUE 是 **mihomo Alpha 专有扩展**，官方 sing-box 内核无法加载。仓库里的 `*.sing-box.json` 是同内容的 mihomo JSON 格式导出，需支持该扩展的分支内核才能用；日常请直接导入 YAML。
+> 客户端支持矩阵
+>
+> | 客户端 | 是否支持 | 说明 |
+> | --- | --- | --- |
+> | Mihomo / Clash.Meta | ✅ | 必须 **Alpha 内核 ≥ 1.19.0-alpha**；稳定版报 `unknown proxy type: masque` |
+> | Shadowrocket | ✅ | 用 `masque://` 链接导入（输出里的 `warp-masque-links.txt`） |
+> | sing-box | ❌ | 官方内核没有带 WARP 私钥的 MASQUE outbound，本项目**不提供** sing-box 配置 |
+> | Surge / Quantumult X / Stash | ❌ | 不支持 MASQUE 或 `dialer-proxy` |
 
 ## 功能
 
@@ -11,14 +18,14 @@
 | 云端生成 | Runner 内运行 `usque` 注册设备；也可勾选 `reuse_config` 复用仓库里现有账号，避免频繁注册触发风控 |
 | 端点单一数据源 | `configs/endpoints.json` 同时供 `scripts/generate.py` 与前端使用；失效端点只改这一处，不再有硬编码第二份 |
 | 分级探测 | QUIC 版本协商判断 UDP 可达；TLS 探测判断 H2；`endpoints.json` 中“回包但握手失败”的网段默认剔除 |
-| 真实隧道验证 | 勾选 `verify_tunnel` 后，Runner 下载 mihomo Alpha，逐节点发真实 HTTP 请求，只有 2xx 才升级为 `tunnel` 级节点 |
+| 真实隧道验证 | 勾选 `verify_tunnel` 后，Runner 下载 mihomo Alpha，逐节点发真实请求。测试地址为 `cdn-cgi/trace` 时要求返回 **`warp=on`**（证明真的走了 WARP 隧道），否则视为假阳性；通过才升级为 `tunnel` 级 |
 | 分层竞速 | 每个入口 IP 先选最快端口，`自动选择` 只在入口组之间竞速；`lazy: true` + 300s / 50ms / 3000ms 参数 |
-| 多客户端输出 | Mihomo YAML、同内容 mihomo JSON 导出（官方 sing-box 不支持 WARP MASQUE）、`masque://` 链接（参数对齐 Shadowrocket：逗号不转义、`cc` 留空、带 `flag`） |
+| 多客户端输出 | Mihomo YAML 订阅 + `masque://` 链接（参数对齐 Shadowrocket：逗号不转义、`cc` 留空、带 `flag`） |
 | 分流规则 | MRS 规则集 + ACL4SSR 补充源 + GEOIP LAN/CN + AI / 流媒体策略组；AI 服务域名内联优先匹配 |
 | 订阅保护 | 订阅路径带 128 bit 随机 token；`rotate_token` 轮换后旧路径立即删除；可选 Worker 提供独立签名 token 与密码保护 |
-| 配置校验 | `validate.py` 做结构 + 策略组/规则引用完整性检查；流水线再用 `mihomo -t` 真实加载；`pytest` 回归测试随工作流运行 |
+| 配置校验 | `validate.py` 做结构与引用完整性检查；流水线再做**输出完整性校验**（token 格式、路径一致、节点数非零、links 与 YAML 节点数一致）+ `mihomo -t` 真实加载；`pytest` 与 JS 语法检查随工作流运行 |
 | 常用选项 | 节点数量预设 / 自定义 1–500、H2 扩展地址池、SNI 候选池轮换、MTU 预设、HTTP/SOCKS5 二级代理、自定义附加 Endpoint |
-| 诊断 | `health.json` 分级统计 + `health-history.json` 最近 30 次趋势；浏览器自检；`scripts/egress_check.py` 可导出出口 IP/国家/ChatGPT 可达性报告 |
+| 诊断 | `health.json` 分级统计 + `health-history.json` 最近 30 次趋势；浏览器自检；页面可导出脱敏诊断 |
 | 前端体验 | 本机账户库、演示模式、三步向导、版本提示、二维码订阅、脱敏诊断导出、60 秒自动清空与倒计时 |
 
 ## 使用
@@ -31,7 +38,7 @@
    - `sni_pool` / `chain_proxy` / `custom_endpoint`：SNI 轮换 / 二级代理落地 / 附加 Endpoint。
    - `mtu` / `cc` / `test_url`：MTU、拥塞控制、url-test 探测地址。
    - `no_ipv6` / `keep_known_bad`：不生成 IPv6 / 保留已标记坏段（一般不建议）。
-   - `rotate_token`：轮换订阅 token；旧 YAML 与 sing-box JSON 会一起删除。`legacy_path`：兼容旧固定路径（不建议长期开启）。
+   - `rotate_token`：轮换订阅 token，旧 YAML 会一起删除。`legacy_path`：兼容旧固定路径（不建议长期开启）。
    - `reuse_config`：复用现有 `configs/usque-config.json`。
    - `commit`：默认关闭；勾选后才把含私钥的文件提交到仓库并发布订阅。
 3. 流程：安装依赖并跑测试 → 注册或复用账号 → 下载 mihomo Alpha → 生成订阅（第一轮）→ 可选隧道验证 → 合并验证结果重新生成 → `validate.py` + `mihomo -t` 校验 → 复制到 `configs/` → 按需 commit → 上传 artifact。
@@ -45,15 +52,14 @@
 ```text
 index.html                            静态页面（生成器 / 自检 / 向导 / 二维码）
 assets/app.js                         本地转换、端点池读取、账户库、诊断
-assets/template.js                    内嵌模板副本（优先读 configs/base-template.yaml）
 assets/qrcode.min.js                  本地二维码库（不向第三方发送订阅地址）
 assets/style.css                      样式
+docs/COMPARISON.md                    与 6 个同类项目的对比及优化记录
 configs/base-template.yaml            YAML 共享模板（Python 与前端共用）
 configs/endpoints.json                端点池唯一数据源
 scripts/generate.py                   探测 + 多格式输出 + meta + token
 scripts/validate.py                   结构与引用完整性校验
 scripts/verify_tunnel.py              mihomo Alpha 真实隧道握手验证
-scripts/egress_check.py               出口 IP / 地区 / ChatGPT 可达性检测
 tests/test_generate.py                16 项生成逻辑回归测试
 worker/                               可选订阅保护 Worker（KV + 签名 token + 密码）
 .github/workflows/generate-warp.yml   生成工作流
@@ -70,7 +76,7 @@ python scripts/validate.py dist/warp-masque.yaml
 node --check assets/app.js
 ```
 
-隧道验证与出口检测需要 mihomo Alpha 二进制；分别见 `scripts/verify_tunnel.py --help` 与 `scripts/egress_check.py --help`。
+隧道验证需要 mihomo Alpha 二进制，见 `scripts/verify_tunnel.py --help`。
 
 ## 隐私与安全
 

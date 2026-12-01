@@ -46,9 +46,8 @@
             <button type="button" class="btn btn-mini" id="loadDemo">填入示例账号</button>
           </div>
           <div class="field"><label>公开订阅地址（随机 token 路径，GitHub Pages）</label><div class="input-action"><input id="subRemote" type="text" readonly /><button type="button" class="btn btn-mini" id="copyRemote">复制</button><button type="button" class="btn btn-mini" id="qrButton">二维码</button></div></div>
-          <div class="field"><label>镜像订阅地址（gh-proxy，便于网络受限环境拉取）</label><div class="input-action"><input id="subMirror" type="text" readonly /><button type="button" class="btn btn-mini" id="copyMirror">复制</button></div></div>
-          <div class="field"><label>Mihomo JSON 订阅地址（同 token；官方 sing-box 不支持）</label><div class="input-action"><input id="subSingbox" type="text" readonly /><button type="button" class="btn btn-mini" id="copySingbox">复制</button></div></div>
-          <div class="field"><label>Clash 导入链接（使用镜像）</label><div class="input-action"><input id="clashImport" type="text" readonly /><button type="button" class="btn btn-mini" id="copyImport">复制</button></div></div>
+          <div class="field"><label>镜像订阅地址（gh-proxy 第三方转发，含私钥，谨慎使用）</label><div class="input-action"><input id="subMirror" type="text" readonly /><button type="button" class="btn btn-mini" id="copyMirror">复制</button></div></div>
+          <div class="field"><label>Clash 导入链接（直连 Pages，不经第三方）</label><div class="input-action"><input id="clashImport" type="text" readonly /><button type="button" class="btn btn-mini" id="copyImport">复制</button></div></div>
           <p class="hint" id="accountStatus">Actions 生成完成后，页面会自动读取账号 JSON 与订阅 YAML。默认工作流不提交含私钥的文件；勾选 commit 后才发布订阅，并可用 rotate_token 作废旧链接。</p>
           <div class="field-grid">
             <div class="field"><label for="accountName">账户库名称</label><input id="accountName" type="text" placeholder="例如：常用账号" /></div>
@@ -95,7 +94,6 @@
           <div class="tabs">
             <button type="button" class="tab active" data-tab="yaml">Clash YAML</button>
             <button type="button" class="tab" data-tab="links">masque:// 链接</button>
-            <button type="button" class="tab" data-tab="singbox">Mihomo JSON</button>
           </div>
           <pre class="codebox" id="output"></pre>
           <p class="hint note">配置与订阅链接都包含私钥，请当作凭据保管。静态站点不保存任何账号；刷新页面后请重新粘贴账号，或重新运行 Actions。</p>
@@ -134,7 +132,7 @@
           <details><summary>为什么用 GitHub Actions？</summary><p>Cloudflare 注册接口不允许浏览器跨域调用，Runner 是服务端环境，可以直接运行 usque 完成注册。生成的 YAML 发布到 Pages 后即可作为订阅源。</p></details>
           <details><summary>token 路径是访问控制吗？</summary><p>不是。公开仓库里任何人都能读到 <code>configs/subscription.json</code>，token 只防止搜索引擎和扫描器猜到路径。如需真正的访问控制，请把仓库设为私有，或自行部署带鉴权的 Worker。轮换 token 可让旧链接立即失效。</p></details>
           <details><summary>探测是怎么做的？</summary><p>默认用 QUIC 版本协商判断 UDP 可达；勾选 verify_tunnel 后，Runner 会下载 mihomo Alpha，对每个节点发真实请求，只有拿到 2xx 才算“隧道已验证”。endpoints.json 里标记了社区实测“回包但握手失败”的网段，默认剔除。</p></details>
-          <details><summary>支持哪些客户端？</summary><p>Clash / Mihomo（需 Alpha 内核，用 YAML）、Shadowrocket（用 masque:// 链接）。<b>sing-box 官方内核不支持带 WARP 密钥的 MASQUE</b>：页面里的「sing-box JSON」是 mihomo 内核的 JSON 等价格式，仅供已支持该扩展的分支内核使用，官方 sing-box 会报 unknown outbound；正常请导入 YAML。Surge、Quantumult X、Stash 不支持 MASQUE 或 dialer-proxy。</p></details>
+          <details><summary>支持哪些客户端？</summary><p><b>支持：</b>Mihomo / Clash.Meta（需 <b>Alpha 内核 ≥ 1.19.0-alpha</b>，导入 YAML）、Shadowrocket（用 masque:// 链接）。<br><b>不支持：</b>官方 sing-box 内核没有带 WARP 密钥的 MASQUE outbound，导入会报 unknown outbound，因此本项目不提供 sing-box 配置；Surge、Quantumult X、Stash 也不支持 MASQUE。</p></details>
           <details><summary>点了“一键清空”后还会出现吗？</summary><p>不会。清空会写入浏览器本地标记，刷新后保持空白；点“恢复生成信息”可重新载入。</p></details>
           <details><summary>合规说明</summary><p>非官方项目，与 Cloudflare、Amnezia 无关联。使用 WARP 请遵守 Cloudflare 条款与所在地区法律。</p></details>
         </div>
@@ -147,7 +145,6 @@
     </div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <script src="assets/qrcode.min.js" defer></script>
-    <script src="assets/template.js" defer></script>
     <script src="assets/app.js" defer></script>
   </body>
 </html>

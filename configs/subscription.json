@@ -1,7 +1,6 @@
 {
   "token": "85acb2ef89d425bffc50b73a241da9e3",
   "path": "configs/sub-85acb2ef89d425bffc50b73a241da9e3.yaml",
-  "singboxPath": "configs/sub-85acb2ef89d425bffc50b73a241da9e3.sing-box.json",
   "generatedAt": "2026-11-30T10:44:09Z",
   "rotatable": true,
   "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。"

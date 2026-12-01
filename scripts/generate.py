@@ -6,7 +6,6 @@ Usage:
 
 输出（位于 <outdir>）:
     warp-masque.yaml             Mihomo / Clash.Meta MASQUE 订阅
-    warp-masque.sing-box.json    sing-box 原生配置（另存 sub-<token>.sing-box.json）
     warp-masque-links.txt        masque:// 分享链接
     health.json / health-history.json  端点探测报告与历史
     meta.json                    生成时间 / 统计 / 订阅路径
@@ -24,6 +23,7 @@ import random
 import re
 import socket
 import ssl
+import sys
 import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
@@ -115,13 +115,23 @@ def load_config(path):
 
 
 def load_endpoints(path):
-    data = read_json(path, {}) or {}
-    if not isinstance(data, dict):
+    """读取端点池。文件缺失时用内置兜底并告警；关键字段为空直接报错，避免发布空订阅。"""
+    data = read_json(path, None)
+    if data is None:
+        print("警告：未找到端点池 %s，改用内置兜底；请检查 configs/endpoints.json" % path,
+              file=sys.stderr)
         data = {}
-    merged = dict(FALLBACK)
+    if not isinstance(data, dict):
+        print("警告：端点池 %s 格式不是对象，改用内置兜底" % path, file=sys.stderr)
+        data = {}
+    merged = {key: list(value) for key, value in FALLBACK.items()}
     for key, value in data.items():
         if key in merged and isinstance(value, list) and value:
             merged[key] = value
+    if not merged.get("v4") and not merged.get("v6"):
+        raise SystemExit("端点池为空：%s 缺少 v4 / v6 候选" % path)
+    if not merged.get("ports"):
+        raise SystemExit("端点池缺少 ports：%s" % path)
     return merged
 
 
@@ -529,43 +539,6 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6,
     return out
 
 
-def build_singbox(selected, cfg, snis, mtu, chain_proxy, test_url=TEST_URL):
-    outbounds = []
-    for i, (server, port) in enumerate(selected):
-        outbound = {
-            "type": "masque", "tag": "warp-%d" % i,
-            "server": server, "server_port": port,
-            "private_key": cfg["privateKey"], "public_key": cfg["publicKey"],
-            "ipv4_address": cfg["ipv4"], "mtu": mtu, "sniff": True,
-            "tls": {"server_name": snis[i % len(snis)], "enabled": True},
-        }
-        if cfg.get("ipv6"):
-            outbound["ipv6_address"] = cfg["ipv6"]
-        if chain_proxy:
-            outbound["dialer"] = "chain"
-        outbounds.append(outbound)
-    outbounds.append({"type": "urltest", "tag": "auto", "outbounds":
-                      ["warp-%d" % i for i in range(len(selected))],
-                      "url": test_url, "interval": "5m", "tolerance": 50})
-    outbounds.append({"type": "selector", "tag": "proxy",
-                      "outbounds": ["auto"] + ["warp-%d" % i for i in range(len(selected))] + ["direct"]})
-    outbounds.append({"type": "direct", "tag": "direct"})
-    config = {
-        "log": {"level": "info"},
-        "dns": {"servers": ["https://223.5.5.5/dns-query", "https://1.1.1.1/dns-query"]},
-        "inbounds": [{"type": "mixed", "tag": "mixed-in", "listen": "127.0.0.1",
-                      "listen_port": 7890, "sniff": True}],
-        "outbounds": outbounds,
-        "route": {"rules": [
-            {"geoip": ["private", "cn"], "outbound": "direct"},
-            {"ip_is_private": True, "outbound": "direct"},
-        ], "final": "proxy"},
-    }
-    if chain_proxy:
-        config["outbounds"].append({"type": "selector", "tag": "chain",
-                                    "outbounds": chain_proxy + ["direct"]})
-    return json.dumps(config, ensure_ascii=False, indent=2) + "\n"
-
 
 # ------------------------------------------------------------------ token ---
 
@@ -686,11 +659,6 @@ def main():
         handle.write(yaml_text)
     with open(os.path.join(outdir, "warp-masque-links.txt"), "w", encoding="utf-8") as handle:
         handle.write(links_text)
-    singbox_text = build_singbox(selected, cfg, snis, args.mtu, chain, args.test_url)
-    with open(os.path.join(outdir, "warp-masque.sing-box.json"), "w", encoding="utf-8") as handle:
-        handle.write(singbox_text)
-    with open(os.path.join(outdir, "sub-%s.sing-box.json" % token), "w", encoding="utf-8") as handle:
-        handle.write(singbox_text)
     with open(os.path.join(outdir, "health.json"), "w", encoding="utf-8") as handle:
         json.dump(health, handle, ensure_ascii=False, indent=2)
         handle.write("\n")
@@ -705,7 +673,6 @@ def main():
     write_json(history_path, history[:30])
     write_json(os.path.join(outdir, "subscription.json"), {
         "token": token, "path": "configs/sub-%s.yaml" % token,
-        "singboxPath": "configs/sub-%s.sing-box.json" % token,
         "generatedAt": utc_stamp(), "rotatable": True,
         "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。",
     })
@@ -725,7 +692,7 @@ def main():
     write_json(os.path.join(outdir, "meta.json"), meta)
     print("生成 %d 个 MASQUE 节点 -> %s" % (len(selected), outdir))
     print("订阅路径: %s" % meta["subscriptionPath"])
-    print("输出: warp-masque.yaml / sub-<token>.yaml / sub-<token>.sing-box.json / links.txt / health.json / meta.json")
+    print("输出: warp-masque.yaml / sub-<token>.yaml / warp-masque-links.txt / health.json / health-history.json / meta.json / subscription.json")
 
 
 if __name__ == "__main__":

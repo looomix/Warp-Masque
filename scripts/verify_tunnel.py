@@ -3,7 +3,8 @@
 
 QUIC Version Negotiation 只能证明 UDP 可达，不能证明可以登录 WARP。
 本脚本对每个待发布节点生成一份单节点配置，启动 mihomo，通过 mixed-port
-请求一个生成 204 的 URL，只有拿到 2xx 才算「tunnel 已验证」。
+请求测试地址：地址是 cdn-cgi/trace 时要求返回 warp=on / warp=plus，
+其它地址要求 2xx，才算「tunnel 已验证」。
 
 Usage:
     python3 scripts/verify_tunnel.py <config.json> <health.json> <out.json> \
@@ -64,7 +65,11 @@ def wait_controller(port, timeout):
 
 
 def test_proxy(port, timeout, test_url):
-    """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。"""
+    """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。
+
+    若测试地址是 Cloudflare 的 cdn-cgi/trace，则要求响应体出现 warp=on / warp=plus，
+    避免「能回包、但其实没走 WARP 隧道」的假阳性；其它地址按 2xx 判定。
+    """
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port,
                                      "https": "http://127.0.0.1:%d" % port})
@@ -72,7 +77,13 @@ def test_proxy(port, timeout, test_url):
     started = time.perf_counter()
     try:
         with opener.open(test_url, timeout=timeout) as res:
-            return (200 <= res.status < 400), round((time.perf_counter() - started) * 1000), None
+            if not (200 <= res.status < 400):
+                return False, round((time.perf_counter() - started) * 1000), "HTTP %d" % res.status
+            if "cdn-cgi/trace" in test_url:
+                text = (res.read(4096) or b"").decode("utf-8", "replace")
+                if "warp=on" not in text and "warp=plus" not in text:
+                    return False, None, "trace 未显示 warp=on（可能未走隧道）"
+            return True, round((time.perf_counter() - started) * 1000), None
     except Exception as exc:
         return False, None, (str(exc)[:100] or type(exc).__name__)
 
