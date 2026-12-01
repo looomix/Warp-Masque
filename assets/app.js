@@ -53,14 +53,15 @@
     account: null,
     canonicalYaml: "",
     manualOverride: false,
-    outputs: { yaml: "", links: "", singbox: "" },
+    outputs: { yaml: "", links: "" },
     tab: "yaml",
     health: null,
     healthHistory: [],
     meta: null,
     subscription: null,
     endpoints: FALLBACK_ENDPOINTS,
-    templateSource: "内嵌模板",
+    template: "",
+    templateSource: "configs/base-template.yaml",
     urlSource: "configs/warp-masque.yaml",
     wizard: { generate: false, subscribe: false, check: false },
   };
@@ -147,26 +148,20 @@
   }
   function subUrl() { return `${PAGES_BASE}/${subPath()}`; }
   function mirrorUrl() { return `https://gh-proxy.com/${RAW_BASE}/${subPath()}`; }
-  function importUrl() { return `clash://install-config?url=${encodeURIComponent(mirrorUrl())}`; }
-  function singboxPath() {
-    const path = subPath();
-    return /\.yaml$/.test(path) ? path.replace(/\.yaml$/, ".sing-box.json") : path;
-  }
-  function singboxUrl() { return `${PAGES_BASE}/${singboxPath()}`; }
+  function importUrl() { return `clash://install-config?url=${encodeURIComponent(subUrl())}`; }
   function fillAddresses() {
     $("#subRemote").value = subUrl();
     $("#subMirror").value = mirrorUrl();
-    if ($("#subSingbox")) $("#subSingbox").value = singboxUrl();
     $("#clashImport").value = importUrl();
-    ["#copyRemote", "#copyMirror", "#copySingbox", "#copyImport", "#qrButton"].forEach((id) => {
+    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
       if ($(id)) $(id).disabled = false;
     });
   }
   function blankAddresses() {
-    ["#subRemote", "#subMirror", "#subSingbox", "#clashImport"].forEach((id) => {
+    ["#subRemote", "#subMirror", "#clashImport"].forEach((id) => {
       if ($(id)) $(id).value = "";
     });
-    ["#copyRemote", "#copyMirror", "#copySingbox", "#copyImport", "#qrButton"].forEach((id) => {
+    ["#copyRemote", "#copyMirror", "#copyImport", "#qrButton"].forEach((id) => {
       if ($(id)) $(id).disabled = true;
     });
   }
@@ -187,7 +182,7 @@
     state.account = null;
     state.canonicalYaml = "";
     state.manualOverride = false;
-    state.outputs = { yaml: "", links: "", singbox: "" };
+    state.outputs = { yaml: "", links: "" };
     $("#accountText").value = "";
     $("#result").hidden = true;
     $("#output").textContent = "";
@@ -385,7 +380,10 @@
       const note = hit && hit.publishedNote ? hit.publishedNote : "未测速";
       return proxyBlock(namesOf(nodes)[i], node, snis[i % snis.length], note);
     }).join("\n\n");
-    return window.MASQUE_TEMPLATE
+    if (!state.template) {
+      throw new Error("模板未加载：请通过 http(s) 访问页面，或确认 configs/base-template.yaml 可读取");
+    }
+    return state.template
       .replace("__TIME__", new Date().toLocaleString("zh-CN"))
       .replace("__BIND__", "127.0.0.1")
       .replace(/__IPV6__/g, $("#ipv6").checked && a.ipv6 ? "true" : "false")
@@ -414,35 +412,6 @@
       return `masque://${host}:${n.port}?${params}#${enc(name)}`;
     }).join("\n") + "\n";
   }
-  function buildSingbox() {
-    const a = state.account;
-    if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 sing-box 配置。";
-    const nodes = orderedNodes();
-    const snis = sniList();
-    const chains = chainList();
-    const outbounds = nodes.map((n, i) => {
-      const outbound = {
-        type: "masque", tag: `warp-${i}`, server: n.server, server_port: Number(n.port),
-        private_key: a.privateKey, public_key: pemBody(a.publicKey),
-        ipv4_address: a.ipv4, mtu: Number($("#mtu").value || 1280), sniff: true,
-        tls: { server_name: snis[i % snis.length], enabled: true },
-      };
-      if ($("#ipv6").checked && a.ipv6) outbound.ipv6_address = a.ipv6;
-      if (chains.length) outbound.dialer = "chain";
-      return outbound;
-    });
-    outbounds.push({ type: "urltest", tag: "auto", outbounds: nodes.map((_, i) => `warp-${i}`), url: testUrl(), interval: "5m", tolerance: 50 });
-    outbounds.push({ type: "selector", tag: "proxy", outbounds: ["auto", ...nodes.map((_, i) => `warp-${i}`), "direct"] });
-    outbounds.push({ type: "direct", tag: "direct" });
-    if (chains.length) outbounds.push({ type: "selector", tag: "chain", outbounds: [...chains, "direct"] });
-    return JSON.stringify({
-      log: { level: "info" },
-      dns: { servers: ["https://223.5.5.5/dns-query", "https://1.1.1.1/dns-query"] },
-      inbounds: [{ type: "mixed", tag: "mixed-in", listen: "127.0.0.1", listen_port: 7890, sniff: true }],
-      outbounds,
-      route: { rules: [{ geoip: ["private", "cn"], outbound: "direct" }, { ip_is_private: true, outbound: "direct" }], final: "proxy" },
-    }, null, 2) + "\n";
-  }
   function showTab(tab) {
     state.tab = tab;
     $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === tab));
@@ -453,7 +422,6 @@
   function render() {
     state.outputs.yaml = state.manualOverride || !state.canonicalYaml ? buildYaml() : state.canonicalYaml;
     state.outputs.links = buildLinks();
-    state.outputs.singbox = buildSingbox();
     $("#result").hidden = false;
     $("#resultMeta").textContent = `${$("#network").value.toUpperCase()} · ${orderedNodes().length} 节点 · ${state.templateSource}`;
     showTab(state.tab);
@@ -697,13 +665,27 @@
     const text = subUrl();
     if (!text) { toast("没有可展示的订阅地址"); return; }
     if (typeof window.qrcode !== "function") { toast("二维码组件未加载，请刷新页面重试"); return; }
-    const qr = window.qrcode(0, "M");
-    qr.addData(text);
-    qr.make();
-    // 用内联 SVG 而不是 <img src="data:image/gif;...">，避免部分浏览器拦截 GIF data URL
-    $("#qrImage").innerHTML = qr.createSvgTag({ cellSize: 6, margin: 4 });
+    let svg;
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      // 用内联 SVG 而不是 <img src="data:image/gif;...">，避免部分浏览器拦截 GIF data URL
+      svg = qr.createSvgTag({ cellSize: 6, margin: 4 });
+    } catch (error) {
+      toast("二维码生成失败，请改用复制订阅地址");
+      return;
+    }
+    $("#qrImage").innerHTML = svg;
     $("#qrUrl").textContent = text;
     $("#qrModal").hidden = false;
+    $("#qrClose").focus();
+  }
+  function closeQr() {
+    const modal = $("#qrModal");
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    $("#qrImage").innerHTML = "";
   }
 
   /* --------------------------------------------------------------- 事件 --- */
@@ -733,16 +715,17 @@
     });
     $("#copyRemote").addEventListener("click", () => { copyText(subUrl(), "订阅地址已复制"); completeWizard("subscribe"); });
     $("#copyMirror").addEventListener("click", () => copyText(mirrorUrl(), "镜像地址已复制"));
-    if ($("#copySingbox")) $("#copySingbox").addEventListener("click", () => copyText(singboxUrl(), "sing-box 地址已复制"));
     $("#copyImport").addEventListener("click", () => copyText(importUrl(), "导入链接已复制"));
     if ($("#qrButton")) $("#qrButton").addEventListener("click", showQr);
-    if ($("#qrClose")) $("#qrClose").addEventListener("click", () => { $("#qrModal").hidden = true; });
+    if ($("#qrClose")) $("#qrClose").addEventListener("click", closeQr);
+    if ($("#qrModal")) $("#qrModal").addEventListener("click", (e) => { if (e.target.id === "qrModal") closeQr(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeQr(); });
     $("#copyOutput").addEventListener("click", async () => {
       if (/private-key|privateKey/.test(state.outputs[state.tab]) && !confirm("输出中含私钥，等同账号凭据。确认复制？")) return;
       await copyText(state.outputs[state.tab] || "");
     });
     $("#downloadOutput").addEventListener("click", () => {
-      const ext = { yaml: "yaml", links: "txt", singbox: "json" }[state.tab];
+      const ext = { yaml: "yaml", links: "txt" }[state.tab];
       const text = state.outputs[state.tab];
       if (!text || !ext) return;
       if (!confirm("下载内容含私钥，等同账号凭据。确认下载？")) return;
@@ -853,7 +836,8 @@
     renderLibrary();
     (async () => {
       await loadEndpoints();
-      state.templateSource = await window.loadMasqueTemplate(fetchText);
+      state.template = await fetchText("configs/base-template.yaml");
+      state.templateSource = "configs/base-template.yaml";
       checkVersion();
       loadMeta();
       await loadHealth();

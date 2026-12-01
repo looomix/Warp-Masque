@@ -118,6 +118,9 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet pyyaml pytest
           python3 -m pytest tests -q
+          python3 -m py_compile scripts/generate.py scripts/validate.py scripts/verify_tunnel.py
+          node --check assets/app.js
+          echo "Python / JS 语法检查通过"
 
       - name: 下载 usque（带重试）
         if: ${{ inputs.reuse_config != true }}
@@ -222,7 +225,7 @@ jobs:
           v = json.load(open('dist/verification.json'))
           print(f"隧道验证通过 {v['passed']}/{v['total']}")
           if v['passed'] == 0:
-              print("::warning::没有任何节点完成真实隧道握手；请检查 Runner 出口或 SNI/MTU")
+              print("::warning::没有任何节点完成真实隧道握手；可能是 Runner 出口受限、SNI/MTU 不匹配，或 configs/usque-config.json 的密钥已失效——可勾选 reuse_config=false 重新注册后再试")
           PY
 
       - name: 生成订阅（第二轮，合并隧道验证结果）
@@ -258,19 +261,51 @@ jobs:
           ARGS+=(--sub-token "$TOKEN")
           python3 scripts/generate.py config.json dist "${ARGS[@]}"
 
-      - name: 校验订阅结构
+      - name: 校验订阅结构与输出完整性
         shell: bash
         run: |
           set -euo pipefail
           python3 -m pip install --quiet pyyaml
           python3 scripts/validate.py dist/warp-masque.yaml
           python3 - <<'PY'
-          import glob, json
-          files = ['dist/warp-masque.sing-box.json'] + sorted(glob.glob('dist/sub-*.sing-box.json'))
-          for path in files:
-              with open(path, encoding='utf-8') as handle:
-                  json.load(handle)
-          print('sing-box JSON 校验通过:', ', '.join(files))
+          import json, os, re, sys
+          import yaml
+
+          errors = []
+          sub = json.load(open('dist/subscription.json', encoding='utf-8'))
+          meta = json.load(open('dist/meta.json', encoding='utf-8'))
+          health = json.load(open('dist/health.json', encoding='utf-8'))
+
+          token = sub.get('token', '')
+          if not re.fullmatch(r'[a-f0-9]{32}', token):
+              errors.append('token 不是 32 位十六进制: %r' % token)
+          expected = 'configs/sub-%s.yaml' % token
+          if sub.get('path') != expected:
+              errors.append('subscription.json 的 path 与 token 不一致: %r' % sub.get('path'))
+          if not os.path.exists('dist/sub-%s.yaml' % token):
+              errors.append('缺少 token 订阅文件: dist/sub-%s.yaml' % token)
+          if meta.get('subscriptionPath') != expected:
+              errors.append('meta.json 与 subscription.json 的订阅路径不一致')
+
+          published = int(health.get('published') or 0)
+          if published <= 0:
+              errors.append('发布节点数为 0，拒绝发布空订阅')
+
+          links = [x for x in open('dist/warp-masque-links.txt', encoding='utf-8').read().splitlines() if x.strip()]
+          if len(links) != published:
+              errors.append('links.txt 行数(%d) != 发布节点数(%d)' % (len(links), published))
+
+          yaml_nodes = sum(1 for p in (yaml.safe_load(open('dist/warp-masque.yaml', encoding='utf-8')).get('proxies') or [])
+                           if isinstance(p, dict) and p.get('type') == 'masque')
+          if yaml_nodes != published:
+              errors.append('YAML 中 masque 节点数(%d) != 发布节点数(%d)' % (yaml_nodes, published))
+
+          if errors:
+              print('::error::输出完整性校验失败，共 %d 项' % len(errors))
+              for item in errors:
+                  print(' - ' + item)
+              sys.exit(1)
+          print('输出完整性校验通过：token=%s，节点=%d，订阅=%s' % (token, published, expected))
           PY
 
       - name: 用 mihomo Alpha 真实加载校验
@@ -288,13 +323,13 @@ jobs:
           set -euo pipefail
           mkdir -p configs
           cp config.json configs/usque-config.json
-          cp dist/warp-masque-links.txt dist/warp-masque.sing-box.json dist/health.json dist/health-history.json dist/meta.json dist/subscription.json configs/
-          cp dist/sub-*.yaml dist/sub-*.sing-box.json configs/
+          cp dist/warp-masque-links.txt dist/health.json dist/health-history.json dist/meta.json dist/subscription.json configs/
+          cp dist/sub-*.yaml configs/
           if [ "${LEGACY_PATH:-false}" = "true" ]; then cp dist/warp-masque.yaml configs/warp-masque.yaml; fi
           # 轮换 token 后删除旧路径，避免旧链接继续可用
           if [ -n "${OLD_TOKEN:-}" ] && [ "$OLD_TOKEN" != "$(python3 -c 'import json;print(json.load(open("configs/subscription.json"))["token"])')" ]; then
-            rm -f "configs/sub-${OLD_TOKEN}.yaml" "configs/sub-${OLD_TOKEN}.sing-box.json"
-            echo "旧订阅路径 configs/sub-${OLD_TOKEN}.yaml 与 sing-box JSON 已删除"
+            rm -f "configs/sub-${OLD_TOKEN}.yaml"
+            echo "旧订阅路径 configs/sub-${OLD_TOKEN}.yaml 已删除"
           fi
           python3 - <<'PY'
           import json

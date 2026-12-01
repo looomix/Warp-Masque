@@ -94,14 +94,9 @@ def test_verification_overrides_known_bad(ep):
     assert result[0]["reason"] is None
 
 
-def test_test_url_and_cc_options(cfg):
+def test_cc_option(cfg):
     block = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "cubic")
     assert "congestion-controller: cubic" in block
-    data = json.loads(g.build_singbox(
-        [("1.2.3.4", 443)], cfg, ["sni.example"], 1280, [],
-        "https://example.com/generate_204"))
-    auto = next(o for o in data["outbounds"] if o["tag"] == "auto")
-    assert auto["url"] == "https://example.com/generate_204"
 
 
 def test_network_h2_written(cfg):
@@ -155,12 +150,6 @@ def test_render_and_validate(cfg):
     assert "__IPV6__" not in text
     count, groups = v.check(yaml.safe_load(text))
     assert count == 2 and groups > 5
-
-
-def test_singbox_json(cfg):
-    data = json.loads(g.build_singbox([("1.2.3.4", 443)], cfg, ["sni.example"], 1280, []))
-    assert data["outbounds"][0]["type"] == "masque"
-    assert any(o["tag"] == "auto" for o in data["outbounds"])
 
 
 def test_token_rotation(tmp_path):
