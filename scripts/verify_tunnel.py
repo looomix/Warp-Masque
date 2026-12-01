@@ -77,6 +77,18 @@ def wait_controller(port, timeout):
     return False
 
 
+def wait_port(port, timeout):
+    """等 mixed-port 真正开始 accept：controller 就绪不等于代理端口已监听。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=1):
+                return True
+        except OSError:
+            time.sleep(0.2)
+    return False
+
+
 def test_proxy(port, timeout, test_url):
     """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。
 
@@ -119,12 +131,17 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot, 
         if not wait_controller(controller_port, timeout):
             result["error"] = "mihomo 启动超时"
             return result
-        # 首次请求常常是 QUIC 握手 + DNS 冷启动，超时重试一次再判定失败
-        for _ in range(max(1, attempts)):
+        if not wait_port(mixed_port, timeout):
+            result["error"] = "mihomo 代理端口未就绪"
+            return result
+        # 首次请求常常是 QUIC 握手 + DNS 冷启动，超时或连接被拒时重试再判定失败
+        for attempt in range(max(1, attempts)):
             ok, latency, error = test_proxy(mixed_port, timeout, test_url)
             result.update(ok=ok, latencyMs=latency, error=error)
             if ok:
                 break
+            if attempt + 1 < attempts:
+                time.sleep(1)
         return result
     finally:
         proc.terminate()
