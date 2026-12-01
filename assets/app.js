@@ -835,13 +835,18 @@
     renderWizard();
     renderLibrary();
     (async () => {
-      await loadEndpoints();
-      state.template = await fetchText("configs/base-template.yaml");
-      state.templateSource = "configs/base-template.yaml";
-      checkVersion();
-      loadMeta();
-      await loadHealth();
-      await loadPublishedConfig();
+      try {
+        await loadEndpoints();
+        state.template = await fetchText("configs/base-template.yaml");
+        if (!state.template) throw new Error("模板 configs/base-template.yaml 加载失败");
+        state.templateSource = "configs/base-template.yaml";
+        checkVersion();
+        loadMeta();
+        await loadHealth();
+        await loadPublishedConfig();
+      } catch (error) {
+        status("初始化未完成：" + (error && error.message ? error.message : error) + "；可刷新重试，或直接粘贴账号 JSON。", true);
+      }
     })();
     setInterval(() => { loadMeta(); loadHealth(); }, 10 * 60_000);
   }
