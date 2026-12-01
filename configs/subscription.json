@@ -1,7 +1,7 @@
 {
-  "token": "fe814c20215e7afc8cec458f1d0a3aa9",
-  "path": "configs/sub-fe814c20215e7afc8cec458f1d0a3aa9.yaml",
-  "generatedAt": "2026-12-01T01:38:24Z",
+  "token": "37dddbc94a7c477ad7dc001bf941ab7f",
+  "path": "configs/sub-37dddbc94a7c477ad7dc001bf941ab7f.yaml",
+  "generatedAt": "2026-12-01T01:40:51Z",
   "rotatable": true,
   "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。"
 }
