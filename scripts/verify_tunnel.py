@@ -101,7 +101,7 @@ def test_proxy(port, timeout, test_url):
         return False, None, (str(exc)[:100] or type(exc).__name__)
 
 
-def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot):
+def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot, attempts=2):
     result = {"server": node["server"], "port": node["port"],
               "tier": node.get("tier"), "ok": False, "latencyMs": None, "error": None}
     mixed_port = 18000 + index
@@ -119,8 +119,12 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot):
         if not wait_controller(controller_port, timeout):
             result["error"] = "mihomo 启动超时"
             return result
-        ok, latency, error = test_proxy(mixed_port, timeout, test_url)
-        result.update(ok=ok, latencyMs=latency, error=error)
+        # 首次请求常常是 QUIC 握手 + DNS 冷启动，超时重试一次再判定失败
+        for _ in range(max(1, attempts)):
+            ok, latency, error = test_proxy(mixed_port, timeout, test_url)
+            result.update(ok=ok, latencyMs=latency, error=error)
+            if ok:
+                break
         return result
     finally:
         proc.terminate()
@@ -139,6 +143,7 @@ def main():
     parser.add_argument("--limit", type=int, default=0, help="最多验证 N 个节点（0 = 全部）")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument("--attempts", type=int, default=2, help="单节点失败重试次数（默认 2）")
     parser.add_argument("--mtu", type=int, default=1280)
     parser.add_argument("--sni", default=g.SNI)
     parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
@@ -172,7 +177,8 @@ def main():
             results = list(pool.map(
                 lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
                                         snis[pair[0] % len(snis)], args.mtu,
-                                        args.timeout, args.test_url, workroot),
+                                        args.timeout, args.test_url, workroot,
+                                        args.attempts),
                 pending,
             ))
     finally:
