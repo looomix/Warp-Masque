@@ -131,7 +131,7 @@
         <div class="faq">
           <details><summary>为什么用 GitHub Actions？</summary><p>Cloudflare 注册接口不允许浏览器跨域调用，Runner 是服务端环境，可以直接运行 usque 完成注册。生成的 YAML 发布到 Pages 后即可作为订阅源。</p></details>
           <details><summary>token 路径是访问控制吗？</summary><p>不是。公开仓库里任何人都能读到 <code>configs/subscription.json</code>，token 只防止搜索引擎和扫描器猜到路径。如需真正的访问控制，请把仓库设为私有，或自行部署带鉴权的 Worker。轮换 token 可让旧链接立即失效。</p></details>
-          <details><summary>探测是怎么做的？</summary><p>默认用 QUIC 版本协商判断 UDP 可达；勾选 verify_tunnel 后，Runner 会下载 mihomo Alpha，对每个节点发真实请求，只有拿到 2xx 才算“隧道已验证”。endpoints.json 里标记了社区实测“回包但握手失败”的网段，默认剔除。</p></details>
+          <details><summary>探测是怎么做的？</summary><p>默认用 QUIC 版本协商判断 UDP 可达；勾选 verify_tunnel 后，Runner 会下载 mihomo Alpha，对每个节点发真实请求——测试地址是 cdn-cgi/trace 时，要求返回 <b>warp=on</b>（证明真的走了 WARP 隧道），否则视为"能回包但没走 WARP"的假阳性。endpoints.json 里标记了社区实测"回包但握手失败"的网段，默认剔除。</p></details>
           <details><summary>支持哪些客户端？</summary><p><b>支持：</b>Mihomo / Clash.Meta（需 <b>Alpha 内核 ≥ 1.19.0-alpha</b>，导入 YAML）、Shadowrocket（用 masque:// 链接）。<br><b>不支持：</b>官方 sing-box 内核没有带 WARP 密钥的 MASQUE outbound，导入会报 unknown outbound，因此本项目不提供 sing-box 配置；Surge、Quantumult X、Stash 也不支持 MASQUE。</p></details>
           <details><summary>点了“一键清空”后还会出现吗？</summary><p>不会。清空会写入浏览器本地标记，刷新后保持空白；点“恢复生成信息”可重新载入。</p></details>
           <details><summary>合规说明</summary><p>非官方项目，与 Cloudflare、Amnezia 无关联。使用 WARP 请遵守 Cloudflare 条款与所在地区法律。</p></details>
