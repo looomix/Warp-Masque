@@ -1,17 +1,17 @@
 {
-  "generatedAt": "2026-12-01T01:40:51Z",
-  "generatedAtLocal": "2026-12-01 09:40:51",
+  "generatedAt": "2026-12-01T01:50:10Z",
+  "generatedAtLocal": "2026-12-01 09:50:10",
   "nodes": 56,
   "verified": 28,
   "unverified": 28,
   "dropped": 0,
   "probed": true,
-  "subscriptionPath": "configs/sub-37dddbc94a7c477ad7dc001bf941ab7f.yaml",
-  "token": "37dddbc94a7c477ad7dc001bf941ab7f",
+  "subscriptionPath": "configs/sub-68b460a4bc2e974cf15a41beaae9f1ad.yaml",
+  "token": "68b460a4bc2e974cf15a41beaae9f1ad",
   "bestEndpoint": {
-    "server": "162.159.198.2",
+    "server": "162.159.198.1",
     "port": 4443,
-    "latencyMs": 534
+    "latencyMs": 660
   },
   "tunnel": {
     "enabled": true,
