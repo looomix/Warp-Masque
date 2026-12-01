@@ -224,6 +224,15 @@ jobs:
           import json
           v = json.load(open('dist/verification.json'))
           print(f"隧道验证通过 {v['passed']}/{v['total']}，跳过 {v.get('skipped', 0)}")
+          by_port = {}
+          for item in v['nodes']:
+              if item.get('skipped'):
+                  continue
+              ok, total = by_port.get(item['port'], [0, 0])
+              by_port[item['port']] = [ok + (1 if item['ok'] else 0), total + 1]
+          for port in sorted(by_port):
+              ok, total = by_port[port]
+              print(f"  端口 {port}: {ok}/{total} 通过")
           if v['passed'] == 0:
               print("::warning::没有任何节点完成真实隧道握手；可能是 Runner 出口受限、SNI/MTU 不匹配，或 configs/usque-config.json 的密钥已失效——可勾选 reuse_config=false 重新注册后再试")
           PY
