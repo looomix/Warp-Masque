@@ -1,18 +1,18 @@
 [
   {
-    "checkedAt": "2026-12-01T01:35:46Z",
+    "checkedAt": "2026-12-01T01:38:24Z",
     "total": 56,
-    "verified": 26,
-    "published": 54,
+    "verified": 27,
+    "published": 55,
     "tiers": {
-      "tunnel": 26,
+      "tunnel": 27,
       "quic": 0,
       "tls": 0,
       "quic_only": 0
     }
   },
   {
-    "checkedAt": "2026-12-01T01:35:44Z",
+    "checkedAt": "2026-12-01T01:38:19Z",
     "total": 56,
     "verified": 28,
     "published": 56,
