@@ -1,5 +1,5 @@
 # Warp Masque · MASQUE 订阅（configs/base-template.yaml 渲染）
-# 生成时间: 2026-12-01 09:53:50
+# 生成时间: 2026-12-01 10:07:59
 # 提示：proxy 的 private-key 等同账号凭据，请勿公开转发本文件。
 # 需要 Mihomo Alpha >= 1.19.0-alpha；稳定版会报 unknown proxy type: masque。
 
@@ -133,6 +133,23 @@ proxies:
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: www.cloudflareaccess.com
 
+  # WARP | 162.159.198.1 | 4443
+  - name: "WARP | 162.159.198.1 | 4443"
+    type: masque
+    server: 162.159.198.1
+    port: 4443
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: speed.cloudflare.com
+
   # WARP | 162.159.198.1 | 8443
   - name: "WARP | 162.159.198.1 | 8443"
     type: masque
@@ -148,7 +165,24 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: zt-masque.cloudflareclient.com
+
+  # WARP | 162.159.198.1 | 8095
+  - name: "WARP | 162.159.198.1 | 8095"
+    type: masque
+    server: 162.159.198.1
+    port: 8095
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: www.cloudflareaccess.com
 
   # WARP | 162.159.198.2 | 443
   - name: "WARP | 162.159.198.2 | 443"
@@ -165,7 +199,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
+    sni: speed.cloudflare.com
 
   # WARP | 162.159.198.2 | 500
   - name: "WARP | 162.159.198.2 | 500"
@@ -182,7 +216,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
+    sni: zt-masque.cloudflareclient.com
 
   # WARP | 162.159.198.2 | 1701
   - name: "WARP | 162.159.198.2 | 1701"
@@ -199,7 +233,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: www.cloudflareaccess.com
 
   # WARP | 162.159.198.2 | 4500
   - name: "WARP | 162.159.198.2 | 4500"
@@ -216,7 +250,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
+    sni: speed.cloudflare.com
 
   # WARP | 162.159.198.2 | 4443
   - name: "WARP | 162.159.198.2 | 4443"
@@ -233,7 +267,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
+    sni: zt-masque.cloudflareclient.com
 
   # WARP | 162.159.198.2 | 8443
   - name: "WARP | 162.159.198.2 | 8443"
@@ -250,13 +284,30 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: www.cloudflareaccess.com
 
   # WARP | 162.159.198.2 | 8095
   - name: "WARP | 162.159.198.2 | 8095"
     type: masque
     server: 162.159.198.2
     port: 8095
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: speed.cloudflare.com
+
+  # WARP | 162.159.199.1 | 443
+  - name: "WARP | 162.159.199.1 | 443"
+    type: masque
+    server: 162.159.199.1
+    port: 443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -320,6 +371,23 @@ proxies:
     dns: [ 1.1.1.1, 8.8.8.8 ]
     sni: zt-masque.cloudflareclient.com
 
+  # WARP | 162.159.199.1 | 4443
+  - name: "WARP | 162.159.199.1 | 4443"
+    type: masque
+    server: 162.159.199.1
+    port: 4443
+    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
+    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
+    ip: 172.16.0.2
+    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
+    uri: https://cloudflareaccess.com
+    mtu: 1280
+    udp: true
+    remote-dns-resolve: true
+    congestion-controller: bbr
+    dns: [ 1.1.1.1, 8.8.8.8 ]
+    sni: www.cloudflareaccess.com
+
   # WARP | 162.159.199.1 | 8443
   - name: "WARP | 162.159.199.1 | 8443"
     type: masque
@@ -335,7 +403,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
+    sni: speed.cloudflare.com
 
   # WARP | 162.159.199.1 | 8095
   - name: "WARP | 162.159.199.1 | 8095"
@@ -352,7 +420,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: zt-masque.cloudflareclient.com
 
   # WARP | 162.159.199.2 | 443
   - name: "WARP | 162.159.199.2 | 443"
@@ -369,7 +437,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
+    sni: www.cloudflareaccess.com
 
   # WARP | 162.159.199.2 | 500
   - name: "WARP | 162.159.199.2 | 500"
@@ -386,7 +454,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
+    sni: speed.cloudflare.com
 
   # WARP | 162.159.199.2 | 1701
   - name: "WARP | 162.159.199.2 | 1701"
@@ -403,7 +471,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: zt-masque.cloudflareclient.com
 
   # WARP | 162.159.199.2 | 4500
   - name: "WARP | 162.159.199.2 | 4500"
@@ -420,7 +488,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
+    sni: www.cloudflareaccess.com
 
   # WARP | 162.159.199.2 | 4443
   - name: "WARP | 162.159.199.2 | 4443"
@@ -437,7 +505,7 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
+    sni: speed.cloudflare.com
 
   # WARP | 162.159.199.2 | 8443
   - name: "WARP | 162.159.199.2 | 8443"
@@ -454,81 +522,13 @@ proxies:
     remote-dns-resolve: true
     congestion-controller: bbr
     dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
+    sni: zt-masque.cloudflareclient.com
 
   # WARP | 162.159.199.2 | 8095
   - name: "WARP | 162.159.199.2 | 8095"
     type: masque
     server: 162.159.199.2
     port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
-
-  # WARP | 162.159.198.1 | 4443
-  - name: "WARP | 162.159.198.1 | 4443"
-    type: masque
-    server: 162.159.198.1
-    port: 4443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: www.cloudflareaccess.com
-
-  # WARP | 162.159.198.1 | 8095
-  - name: "WARP | 162.159.198.1 | 8095"
-    type: masque
-    server: 162.159.198.1
-    port: 8095
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: speed.cloudflare.com
-
-  # WARP | 162.159.199.1 | 443
-  - name: "WARP | 162.159.199.1 | 443"
-    type: masque
-    server: 162.159.199.1
-    port: 443
-    private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
-    public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
-    ip: 172.16.0.2
-    ipv6: 2606:4700:110:8b9c:7406:9d0b:d571:b2ce
-    uri: https://cloudflareaccess.com
-    mtu: 1280
-    udp: true
-    remote-dns-resolve: true
-    congestion-controller: bbr
-    dns: [ 1.1.1.1, 8.8.8.8 ]
-    sni: zt-masque.cloudflareclient.com
-
-  # WARP | 162.159.199.1 | 4443
-  - name: "WARP | 162.159.199.1 | 4443"
-    type: masque
-    server: 162.159.199.1
-    port: 4443
     private-key: MHcCAQEEIBq3Vaf/Ly0LzrFiyxMDPunsrQKC3eROg9uftrS5ssnDoAoGCCqGSM49AwEHoUQDQgAExE2wl7SNCeh3OTqQ704kgiU2AVBb5MNOFEJWByIYs1FKcWdtqiq/MzOFcHQEqjdNvUEC/bBIyOthynhxjLd9ag==
     public-key: MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==
     ip: 172.16.0.2
@@ -1030,8 +1030,8 @@ proxy-groups:
       - WARP | 162.159.198.1 | 500
       - WARP | 162.159.198.1 | 1701
       - WARP | 162.159.198.1 | 4500
-      - WARP | 162.159.198.1 | 8443
       - WARP | 162.159.198.1 | 4443
+      - WARP | 162.159.198.1 | 8443
       - WARP | 162.159.198.1 | 8095
   - name: "入口 162.159.198.2 最快端口"
     type: url-test
@@ -1056,13 +1056,13 @@ proxy-groups:
     timeout: 3000
     lazy: true
     proxies:
+      - WARP | 162.159.199.1 | 443
       - WARP | 162.159.199.1 | 500
       - WARP | 162.159.199.1 | 1701
       - WARP | 162.159.199.1 | 4500
+      - WARP | 162.159.199.1 | 4443
       - WARP | 162.159.199.1 | 8443
       - WARP | 162.159.199.1 | 8095
-      - WARP | 162.159.199.1 | 443
-      - WARP | 162.159.199.1 | 4443
   - name: "入口 162.159.199.2 最快端口"
     type: url-test
     url: https://cloudflare.com/cdn-cgi/trace
@@ -1168,7 +1168,9 @@ proxy-groups:
       - WARP | 162.159.198.1 | 500
       - WARP | 162.159.198.1 | 1701
       - WARP | 162.159.198.1 | 4500
+      - WARP | 162.159.198.1 | 4443
       - WARP | 162.159.198.1 | 8443
+      - WARP | 162.159.198.1 | 8095
       - WARP | 162.159.198.2 | 443
       - WARP | 162.159.198.2 | 500
       - WARP | 162.159.198.2 | 1701
@@ -1176,9 +1178,11 @@ proxy-groups:
       - WARP | 162.159.198.2 | 4443
       - WARP | 162.159.198.2 | 8443
       - WARP | 162.159.198.2 | 8095
+      - WARP | 162.159.199.1 | 443
       - WARP | 162.159.199.1 | 500
       - WARP | 162.159.199.1 | 1701
       - WARP | 162.159.199.1 | 4500
+      - WARP | 162.159.199.1 | 4443
       - WARP | 162.159.199.1 | 8443
       - WARP | 162.159.199.1 | 8095
       - WARP | 162.159.199.2 | 443
@@ -1188,10 +1192,6 @@ proxy-groups:
       - WARP | 162.159.199.2 | 4443
       - WARP | 162.159.199.2 | 8443
       - WARP | 162.159.199.2 | 8095
-      - WARP | 162.159.198.1 | 4443
-      - WARP | 162.159.198.1 | 8095
-      - WARP | 162.159.199.1 | 443
-      - WARP | 162.159.199.1 | 4443
       - WARP | 2606:4700:103::1 | 443
       - WARP | 2606:4700:103::1 | 500
       - WARP | 2606:4700:103::1 | 1701
@@ -1230,7 +1230,9 @@ proxy-groups:
       - WARP | 162.159.198.1 | 500
       - WARP | 162.159.198.1 | 1701
       - WARP | 162.159.198.1 | 4500
+      - WARP | 162.159.198.1 | 4443
       - WARP | 162.159.198.1 | 8443
+      - WARP | 162.159.198.1 | 8095
       - WARP | 162.159.198.2 | 443
       - WARP | 162.159.198.2 | 500
       - WARP | 162.159.198.2 | 1701
@@ -1238,9 +1240,11 @@ proxy-groups:
       - WARP | 162.159.198.2 | 4443
       - WARP | 162.159.198.2 | 8443
       - WARP | 162.159.198.2 | 8095
+      - WARP | 162.159.199.1 | 443
       - WARP | 162.159.199.1 | 500
       - WARP | 162.159.199.1 | 1701
       - WARP | 162.159.199.1 | 4500
+      - WARP | 162.159.199.1 | 4443
       - WARP | 162.159.199.1 | 8443
       - WARP | 162.159.199.1 | 8095
       - WARP | 162.159.199.2 | 443
@@ -1250,10 +1254,6 @@ proxy-groups:
       - WARP | 162.159.199.2 | 4443
       - WARP | 162.159.199.2 | 8443
       - WARP | 162.159.199.2 | 8095
-      - WARP | 162.159.198.1 | 4443
-      - WARP | 162.159.198.1 | 8095
-      - WARP | 162.159.199.1 | 443
-      - WARP | 162.159.199.1 | 4443
       - WARP | 2606:4700:103::1 | 443
       - WARP | 2606:4700:103::1 | 500
       - WARP | 2606:4700:103::1 | 1701

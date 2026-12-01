@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-01T01:53:50Z",
-  "generatedAtLocal": "2026-12-01 09:53:50",
+  "generatedAt": "2026-12-01T02:07:59Z",
+  "generatedAtLocal": "2026-12-01 10:07:59",
   "nodes": 56,
   "verified": 28,
   "unverified": 28,
@@ -11,7 +11,7 @@
   "bestEndpoint": {
     "server": "162.159.198.1",
     "port": 443,
-    "latencyMs": 700
+    "latencyMs": 641
   },
   "tunnel": {
     "enabled": true,
