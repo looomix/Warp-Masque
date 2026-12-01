@@ -6,7 +6,7 @@
 
   /* ---------------------------------------------------------------- 仓库信息 */
 
-  const FALLBACK = { owner: "looomix", repo: "Warp-Masque-free" };
+  const FALLBACK = { owner: "looomix", repo: "Warp-Masque" };
 
   function repoInfo() {
     const match = /^([\w-]+)\.github\.io$/i.exec(location.hostname || "");

@@ -1,4 +1,4 @@
-Cloudflare WARP Config Generator (Warp-Masque free)
+Cloudflare WARP Config Generator (Warp Masque)
 
 This repository uses GitHub Actions to run usque on a runner, generate the
 Mihomo MASQUE subscription, and commit it to the repository so GitHub Pages
