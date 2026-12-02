@@ -15,15 +15,29 @@ jobs:
           ref: feat/h2-both
       - name: Apply patch
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cp bundle.b64 /tmp/bundle.b64
-          git reset --hard d69e12093ce619f012849ab76a46d37a30d23d8c
-          base64 -d /tmp/bundle.b64 | gunzip > /tmp/change.patch
-          git apply --check /tmp/change.patch
-          git apply --index /tmp/change.patch
+          if ! git reset --hard d69e12093ce619f012849ab76a46d37a30d23d8c; then
+            echo "::error::RESET_FAILED"; exit 1
+          fi
+          echo "::notice::RESET_OK $(git rev-parse --short HEAD)"
+          if ! base64 -d /tmp/bundle.b64 | gunzip > /tmp/change.patch; then
+            echo "::error::DECODE_FAILED"; exit 1
+          fi
+          echo "::notice::PATCH_BYTES $(wc -c < /tmp/change.patch)"
+          check=$(git apply --check /tmp/change.patch 2>&1)
+          if [ $? -ne 0 ]; then
+            echo "::error::APPLY_CHECK:$check"; exit 1
+          fi
+          git apply --index /tmp/change.patch || { echo "::error::APPLY_FAILED"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c apply/h2-both
           git add -A
           git commit -m "feat: 增加 H2 扩展池与 H3/H2 双轨订阅"
-          git push origin HEAD:apply/h2-both
+          git push origin HEAD:apply/h2-both > /tmp/push.log 2>&1
+          rc=$?
+          if [ $rc -ne 0 ]; then
+            echo "::error::PUSH_FAILED:$(tr '\n' ' ' < /tmp/push.log)"; exit 1
+          fi
+          echo "::notice::PUSH_OK"
