@@ -211,7 +211,7 @@ jobs:
           python3 scripts/generate.py config.json dist "${ARGS[@]}"
 
       - name: 真实隧道握手验证（可选）
-        if: ${{ inputs.verify_tunnel == true && inputs.probe != false }}
+        if: ${{ inputs.verify_tunnel == true }}
         shell: bash
         env:
           MTU: ${{ inputs.mtu || '1280' }}
@@ -239,9 +239,10 @@ jobs:
           PY
 
       - name: 生成订阅（第二轮，合并隧道验证结果）
-        if: ${{ inputs.verify_tunnel == true && inputs.probe != false }}
+        if: ${{ inputs.verify_tunnel == true }}
         shell: bash
         env:
+          PROBE: ${{ inputs.probe }}
           MAX_LATENCY: ${{ inputs.max_latency || '1200' }}
           NODE_COUNT: ${{ inputs.node_count || '0' }}
           TRANSPORT: ${{ inputs.transport || 'h3' }}

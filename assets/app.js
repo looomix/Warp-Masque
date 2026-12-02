@@ -259,7 +259,7 @@
       custom.forEach((server) => {
         if (!servers.includes(server)) servers.push(server);
       });
-      const useH2Ports = isH2 && (h2Pool || network === "both");
+      const useH2Ports = isH2;
       const ports = portValue === "all"
         ? (useH2Ports ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports)
         : [Number(portValue)];
@@ -614,7 +614,7 @@
   }
   function checkRow(kind, title, detail) {
     const icon = kind === "ok" ? "✓" : kind === "warn" ? "!" : "×";
-    return `<div class="check-row ${kind}"><span class="dot">${icon}</span><div><b>${title}</b><p>${detail}</p></div></div>`;
+    return `<div class="check-row ${kind}"><span class="dot">${icon}</span><div><b>${esc(title)}</b><p>${esc(detail)}</p></div></div>`;
   }
   async function runCheck() {
     const box = $("#checkResult");
@@ -677,7 +677,7 @@
     const library = readStore(LS_LIBRARY, []);
     const selected = readStore(LS_LIBRARY_SELECTED, "");
     select.innerHTML = '<option value="">— 选择已保存的账号 —</option>' + library.map((item, i) =>
-      `<option value="${i}"${String(i) === String(selected) ? " selected" : ""}>${item.name || `账号 ${i + 1}`}</option>`).join("");
+      `<option value="${i}"${String(i) === String(selected) ? " selected" : ""}>${esc(item.name || `账号 ${i + 1}`)}</option>`).join("");
     const active = library[Number(selected)];
     if (active && $("#accountText") && !$("#accountText").value.trim()) {
       $("#accountText").value = active.json;

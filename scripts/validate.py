@@ -20,7 +20,7 @@ def check(data):
     if data.get("allow-lan") is not False:
         fail("allow-lan 必须为 false")
     if data.get("profile-update-interval") != 4:
-        fail("profile-update-interval 应为 4（小时），以便客户端按月更新订阅")
+        fail("profile-update-interval 应为 4（小时），以便客户端按 4 小时更新订阅")
 
     groups = data.get("proxy-groups") or []
     group_names = [g.get("name") for g in groups if isinstance(g, dict)]

@@ -160,8 +160,20 @@ def udp_probe(host, port=443, timeout=1.0):
         sock.close()
 
 
-def host_has_ipv6(ep):
-    return udp_probe(ep["v6"][0], 443)
+def tcp_probe(host, port=443, timeout=1.5):
+    """TCP 出口探测，用于 H2（TLS）和 IPv6 双轨判断。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def host_has_ipv6(ep, transport="h3"):
+    host = ep["v6"][0]
+    if transport == "h2":
+        return tcp_probe(host)
+    return udp_probe(host) or (transport == "both" and tcp_probe(host))
 
 
 # --------------------------------------------------------- candidate pool ---
@@ -175,15 +187,15 @@ def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
     if transport not in ("h3", "h2", "both"):
         raise ValueError("未知传输模式: " + transport)
 
-    def make_pool(network, use_h2_pool, force_h2_ports=False):
+    def make_pool(network, use_h2_pool):
         if network == "h2":
             if use_h2_pool:
                 v4 = list(ep.get("h2_v4") or ep["v4"])
                 v6 = list(ep.get("h2_v6") or ep["v6"])
             else:
                 v4, v6 = list(ep["v4"]), list(ep["v6"])
-            ports = list(ep.get("h2_ports") or FALLBACK["h2_ports"]) if (
-                force_h2_ports or use_h2_pool) else list(ep["ports"])
+            # H2 走 TCP/TLS；端口池与 H3 的 UDP 端口不同，不能复用 ep["ports"]。
+            ports = list(ep.get("h2_ports") or FALLBACK["h2_ports"])
         else:
             v4, v6, ports = list(ep["v4"]), list(ep["v6"]), list(ep["ports"])
         servers = v4 + (v6 if include_v6 else [])
@@ -197,7 +209,7 @@ def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
 
     if transport == "both":
         h3 = make_pool("h3", False)
-        h2 = make_pool("h2", h2_pool, force_h2_ports=True)
+        h2 = make_pool("h2", h2_pool)
         # 同一 server:port 已经由 H3 占用时不再生成 H2 节点，避免同名/同终点歧义。
         seen = {(s, p) for s, p in h3}
         h2 = [item for item in h2 if (item[0], item[1]) not in seen]
@@ -291,8 +303,18 @@ def probe_tls(server, port, timeout, sni):
                 pass
 
 
-def probe(server, port, timeout, sni=SNI):
+def probe(server, port, timeout, sni=SNI, network="h3"):
     base = {"server": server, "port": port, "family": family(server)}
+    if network == "h2":
+        # H2 是 TCP/TLS 传输，不能拿 QUIC 版本协商去判断，否则 2053 等
+        # 只开 TLS 的端口会在测速阶段被全部误杀。
+        latency, error = probe_tls(server, port, timeout, sni)
+        if latency is not None:
+            return dict(base, ok=True, latencyMs=latency, method="tls",
+                        tier="tls", error=None, unroutable=False)
+        return dict(base, ok=False, latencyMs=None, method="tls",
+                    tier="unreachable", error=error,
+                    unroutable=error == "unroutable")
     latency, error = probe_quic(server, port, timeout)
     if latency is not None:
         return dict(base, ok=True, latencyMs=latency, method="quic",
@@ -311,7 +333,10 @@ def probe(server, port, timeout, sni=SNI):
 
 def probe_all(nodes, timeout, workers=8):
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(nodes)))) as pool:
-        return list(pool.map(lambda n: probe(n[0], n[1], timeout), nodes))
+        return list(pool.map(
+            lambda n: probe(n[0], n[1], timeout,
+                            network=n[2] if len(n) > 2 else "h3"),
+            nodes))
 
 
 def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
@@ -456,7 +481,7 @@ def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr", networ
         '    dns: [ 1.1.1.1, 8.8.8.8 ]\n'
         '    sni: %s%s%s'
     ) % (name, name, q(server), port, cfg["privateKey"], cfg["publicKey"],
-         cfg["ipv4"], ipv6_line, mtu, cc, sni, network_line, chain_line)
+         cfg["ipv4"], ipv6_line, mtu, cc, q(sni), network_line, chain_line)
 
 
 def masque_link(name, server, port, cfg, sni):
@@ -696,6 +721,19 @@ def main():
     parser.add_argument("--rotate-token", action="store_true", help="强制轮换订阅路径")
     args = parser.parse_args()
 
+    if args.timeout <= 0:
+        parser.error("--timeout 必须大于 0")
+    if not 1200 <= args.mtu <= 1500:
+        parser.error("--mtu 应在 1200-1500 之间")
+    if args.max_latency <= 0:
+        parser.error("--max-latency 必须大于 0")
+    if args.count < 0:
+        parser.error("--count 不能为负数")
+    if args.top < 0:
+        parser.error("--top 不能为负数")
+    if args.sub_token and not re.fullmatch(r"[a-f0-9]{32}", args.sub_token):
+        parser.error("--sub-token 必须是 32 位小写十六进制")
+
     cfg_in = load_config(args.config)
     cfg = {
         "privateKey": str(cfg_in["private_key"]).strip(),
@@ -730,7 +768,7 @@ def main():
         results = nodes
         v6_unroutable = False
     else:
-        has_ipv6 = include_v6 and host_has_ipv6(ep)
+        has_ipv6 = include_v6 and host_has_ipv6(ep, args.transport)
         print("Runner IPv6 出口:", "有" if has_ipv6 else "无")
         v4_nodes = [c for c in candidates if family(c[0]) == "v4"]
         v6_nodes = [c for c in candidates if family(c[0]) == "v6"]
@@ -773,19 +811,21 @@ def main():
     for item in selected:
         server, port = item[0], item[1]
         network = item[2] if len(item) > 2 else "h3"
-        if args.transport == "both" and network == "h2":
+        if network == "h2":
             continue
         link_items.append((server, port))
     links_text = "\n".join(
         masque_link(node_name(s, p), s, p, cfg, snis[i % len(snis)])
         for i, (s, p) in enumerate(link_items)
-    ) + "\n"
+    ) + ("\n" if link_items else "")
     health = make_health(results, nodes, len(selected), args.max_latency,
                          v6_unroutable, tunnel, ep, probed=not args.no_probe)
     health["links"] = len(link_items)
-    health["networks"] = {name: sum(1 for n in nodes if n.get("network") == name)
+    health["networks"] = {name: sum(1 for item in selected
+                                   if (item[2] if len(item) > 2 else "h3") == name)
                           for name in ("h3", "h2") if any(
-                              n.get("network") == name for n in nodes)}
+                              (item[2] if len(item) > 2 else "h3") == name
+                              for item in selected)}
     if not kept:
         health["fallback"] = True
 
