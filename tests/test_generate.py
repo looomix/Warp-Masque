@@ -378,3 +378,42 @@ def test_invalid_sni_rejected():
     assert g.valid_sni("www.cloudflareaccess.com")
     assert not g.valid_sni("bad sni")
     assert not g.valid_sni("")
+def test_parse_direct_inputs():
+    assert g.parse_direct_domains("*.Intranet.Example.com, nas.local, nas.local") == [
+        "intranet.example.com", "nas.local"]
+    assert g.parse_direct_cidrs("10.0.0.0/8,192.168.1.1,fd00::/8") == [
+        "10.0.0.0/8", "192.168.1.1/32", "fd00::/8"]
+    with pytest.raises(SystemExit):
+        g.parse_direct_domains("http://example.com")
+    with pytest.raises(SystemExit):
+        g.parse_direct_cidrs("10.0.0.0/33")
+
+
+def test_direct_rules_come_first():
+    block = g.build_rules(["intranet.example.com"], ["10.0.0.0/8", "fd00::/8"])
+    rules = block.split("rules:\n", 1)[1].splitlines()
+    assert rules[0] == "  - DOMAIN-SUFFIX,intranet.example.com,🎯 全球直连"
+    assert rules[1] == "  - IP-CIDR,10.0.0.0/8,🎯 全球直连,no-resolve"
+    assert rules[2] == "  - IP-CIDR6,fd00::/8,🎯 全球直连,no-resolve"
+
+
+def test_render_direct_dns_and_rules(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    text = g.render_yaml(template, [("162.159.198.1", 443)], cfg,
+                         ["www.cloudflareaccess.com"], 1280, [], True,
+                         direct_domains=["intranet.example.com"],
+                         direct_cidrs=["10.0.0.0/8"])
+    assert "__CUSTOM_DNS__" not in text
+    data = yaml.safe_load(text)
+    assert data["rules"][0] == "DOMAIN-SUFFIX,intranet.example.com,🎯 全球直连"
+    assert data["rules"][1] == "IP-CIDR,10.0.0.0/8,🎯 全球直连,no-resolve"
+    assert "intranet.example.com" in data["dns"]["nameserver-policy"]
+    assert "+.intranet.example.com" in data["dns"]["nameserver-policy"]
+    count, _ = v.check(data)
+    assert count == 1
+
+
+def test_direct_default_has_no_extra_rules():
+    block = g.build_rules()
+    assert "DOMAIN-SUFFIX,intranet.example.com" not in block
+    assert "IP-CIDR,10.0.0.0/8" not in block

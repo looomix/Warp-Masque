@@ -72,6 +72,8 @@
             <div class="field"><label for="sniPool">SNI 候选池（逗号分隔，按节点轮换）</label><input id="sniPool" type="text" placeholder="speed.cloudflare.com,zt-masque.cloudflareclient.com" /></div>
             <div class="field"><label for="mtu">MTU（稳定 1280 / 速度 1400）</label><input id="mtu" type="number" min="1200" max="1500" value="1280" /></div>
             <div class="field"><label for="chainProxy">二级代理 URL（http:// 或 socks5://，逗号分隔）</label><input id="chainProxy" type="text" placeholder="socks5://127.0.0.1:1080" /></div>
+            <div class="field"><label for="directDomains">自定义直连域名（逗号分隔，支持 *.example.com）</label><input id="directDomains" type="text" placeholder="nas.local,*.intranet.example.com" /></div>
+            <div class="field"><label for="directCidrs">自定义直连 CIDR（逗号分隔，裸 IP 自动补全长前缀）</label><input id="directCidrs" type="text" placeholder="10.0.0.0/8,192.168.1.1" /></div>
             <div class="field"><label for="customEndpoint">自定义附加 Endpoint（逗号分隔）</label><input id="customEndpoint" type="text" placeholder="162.159.198.3" /></div>
             <div class="field"><label for="cc">拥塞控制</label><select id="cc"><option>bbr</option><option>cubic</option><option>reno</option></select></div>
             <div class="field"><label for="testUrl">延迟测试地址</label><input id="testUrl" type="text" value="https://cloudflare.com/cdn-cgi/trace" /></div>

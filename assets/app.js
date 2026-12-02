@@ -419,8 +419,63 @@
     });
     return blocks.join("\n");
   }
+  function directDomains() {
+    const values = ($("#directDomains").value || "").split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+    const seen = new Set();
+    return values.map((value) => {
+      let domain = value.toLowerCase();
+      if (domain.startsWith("*.")) domain = domain.slice(2);
+      if (domain.startsWith(".")) domain = domain.slice(1);
+      const valid = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(domain);
+      if (!domain || domain.length > 253 || !valid) throw new Error(`自定义直连域名无效：${value}`);
+      if (seen.has(domain)) return null;
+      seen.add(domain);
+      return domain;
+    }).filter(Boolean);
+  }
+  function directCidrs() {
+    const values = ($("#directCidrs").value || "").split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
+    const seen = new Set();
+    return values.map((value) => {
+      const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/.exec(value);
+      if (v4) {
+        const octets = v4.slice(1, 5).map(Number);
+        const prefix = v4[5] ? Number(v4[5]) : 32;
+        if (octets.some((n) => n > 255) || prefix > 32) throw new Error(`自定义直连 CIDR 无效：${value}`);
+        const text = `${octets.join(".")}/${prefix}`;
+        if (seen.has(text)) return null;
+        seen.add(text);
+        return text;
+      }
+      const v6 = /^([0-9a-f:]+)(?:\/(\d{1,3}))?$/i.exec(value);
+      if (v6 && v6[1].includes(":")) {
+        const prefix = v6[2] ? Number(v6[2]) : 128;
+        if (prefix > 128) throw new Error(`自定义直连 CIDR 无效：${value}`);
+        try { new URL(`http://[${v6[1]}]/`); } catch { throw new Error(`自定义直连 CIDR 无效：${value}`); }
+        const text = `${v6[1].toLowerCase()}/${prefix}`;
+        if (seen.has(text)) return null;
+        seen.add(text);
+        return text;
+      }
+      throw new Error(`自定义直连 CIDR 无效：${value}`);
+    }).filter(Boolean);
+  }
+  function buildDnsPolicy() {
+    if (!$("#rules").checked) return "";
+    const domains = directDomains();
+    if (!domains.length) return "";
+    const lines = [];
+    domains.forEach((domain) => {
+      [domain, `+.${domain}`].forEach((key) => {
+        lines.push(`    "${key}":\n      - https://223.5.5.5/dns-query\n      - https://1.12.12.12/dns-query`);
+      });
+    });
+    return `${lines.join("\n")}\n`;
+  }
   function buildRules() {
     if (!$("#rules").checked) return "\nrule-providers: {}\n\nrules:\n  - MATCH,🚀 节点选择\n";
+    const directDomainList = directDomains();
+    const directCidrList = directCidrs();
     const base = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite";
     const geoipBase = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip";
     const acl = "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash";
@@ -434,7 +489,10 @@
       ["acl_media", "ProxyMedia.list"], ["acl_lan", "LocalAreaNetwork.list"],
       ["acl_cn", "ChinaDomain.list"],
     ].forEach(([key, path]) => providers.push(`  ${key}: {type: http, behavior: domain, format: text, url: "${acl}/${path}", interval: 86400}`));
-    const rules = AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🤖 AI服务`);
+    const rules = [];
+    directDomainList.forEach((domain) => rules.push(`  - DOMAIN-SUFFIX,${domain},🎯 全球直连`));
+    directCidrList.forEach((cidr) => rules.push(`  - ${cidr.includes(":") ? "IP-CIDR6" : "IP-CIDR"},${cidr},🎯 全球直连,no-resolve`));
+    rules.push(...AI_DOMAINS.map((d) => `  - DOMAIN-SUFFIX,${d},🤖 AI服务`));
     rules.push(
       "  - RULE-SET,acl_lan,🎯 全球直连", "  - RULE-SET,private,🎯 全球直连",
       "  - RULE-SET,cn,🎯 全球直连", "  - RULE-SET,acl_cn,🎯 全球直连",
@@ -477,7 +535,8 @@
       .replace(/__IPV6__/g, $("#ipv6").checked && a.ipv6 ? "true" : "false")
       .replace("__PROXIES__", proxies)
       .replace("__PROXY_GROUPS__", buildGroups(names, byServer, chains.map((entry) => entry.name)))
-      .replace("__RULES_BLOCK__", buildRules());
+      .replace("__RULES_BLOCK__", buildRules())
+      .replace("__CUSTOM_DNS__", buildDnsPolicy());
   }
   function namesOf(nodes) {
     return nodes.map((n) => n.network === "h2"
@@ -846,7 +905,7 @@
     });
     $$(".tab").forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
     // 改动选项后，本地输出应以当前选项重新渲染，而不是继续显示已发布的 YAML
-    $$("#network, #endpointMode, #portMode, #nodeCount, #sni, #sniPool, #mtu, #chainProxy, #customEndpoint, #cc, #testUrl, #ipv6, #h2Pool, #udp, #rules, #sortByLatency")
+    $$("#network, #endpointMode, #portMode, #nodeCount, #sni, #sniPool, #mtu, #chainProxy, #directDomains, #directCidrs, #customEndpoint, #cc, #testUrl, #ipv6, #h2Pool, #udp, #rules, #sortByLatency")
       .forEach((el) => el.addEventListener("change", () => {
         if ($("#result").hidden) return;
         state.manualOverride = true;

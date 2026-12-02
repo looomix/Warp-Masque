@@ -17,6 +17,7 @@ Usage:
   - 订阅路径带随机 token，轮换后立即作废旧路径。
 """
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -614,7 +615,59 @@ def build_groups(names, by_server, chain_names, test_url=TEST_URL):
     return "\n".join(blocks)
 
 
-def build_rules():
+def parse_direct_domains(raw):
+    """把逗号/空白分隔的域名列表规范化；支持 *.example.com。"""
+    values = [part for part in re.split(r"[,，\s]+", str(raw or "").strip()) if part]
+    domains, seen = [], set()
+    for value in values:
+        domain = value.strip().lower()
+        if domain.startswith("*."):
+            domain = domain[2:]
+        if domain.startswith("."):
+            domain = domain[1:]
+        if (not domain or len(domain) > 253
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+                                    r"(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*", domain)):
+            raise SystemExit("自定义直连域名无效（只支持域名或 *.域名）: " + value)
+        if domain not in seen:
+            seen.add(domain)
+            domains.append(domain)
+    return domains
+
+
+def parse_direct_cidrs(raw):
+    """把 IP/CIDR 列表规范化；裸 IP 自动补 /32 或 /128。"""
+    values = [part for part in re.split(r"[,，\s]+", str(raw or "").strip()) if part]
+    cidrs, seen = [], set()
+    for value in values:
+        try:
+            network = ipaddress.ip_network(value.strip(), strict=False)
+        except ValueError:
+            raise SystemExit("自定义直连 CIDR 无效: " + value)
+        text = str(network)
+        if text not in seen:
+            seen.add(text)
+            cidrs.append(text)
+    return cidrs
+
+
+def build_dns_policy(direct_domains=()):
+    """给自定义直连域名指定国内 DNS，避免 fake-ip/远端解析绕一圈。"""
+    lines = []
+    for domain in direct_domains:
+        for key in (domain, "+." + domain):
+            lines.append('    "%s":\n      - https://223.5.5.5/dns-query\n'
+                         '      - https://1.12.12.12/dns-query' % key)
+    return "\n".join(lines) + ("\n" if lines else "")
+
+
+def build_rules(direct_domains=(), direct_cidrs=()):
+    rules = []
+    rules += ["  - DOMAIN-SUFFIX,%s,🎯 全球直连" % domain for domain in direct_domains]
+    rules += ["  - %s,%s,🎯 全球直连,no-resolve"
+              % ("IP-CIDR6" if ":" in cidr else "IP-CIDR", cidr)
+              for cidr in direct_cidrs]
+    rules += ["  - DOMAIN-SUFFIX,%s,🤖 AI服务" % domain for domain in AI_DOMAINS]
     mrs = ["private", "cn", "google", "youtube", "telegram", "github", "microsoft", "apple"]
     providers = "\n".join(
         '  %s: {type: http, behavior: domain, format: mrs, url: "%s/%s.mrs", interval: 86400}'
@@ -634,7 +687,6 @@ def build_rules():
         '  %s: {type: http, behavior: domain, format: text, url: "%s/%s", interval: 86400}'
         % (key, ACL_BASE, path) for key, path in acl.items()
     )
-    rules = ["  - DOMAIN-SUFFIX,%s,🤖 AI服务" % domain for domain in AI_DOMAINS]
     rules += [
         "  - RULE-SET,acl_lan,🎯 全球直连",
         "  - RULE-SET,private,🎯 全球直连",
@@ -657,7 +709,8 @@ def build_rules():
 
 
 def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
-                cc="bbr", test_url=TEST_URL, network="h3"):
+                cc="bbr", test_url=TEST_URL, network="h3",
+                direct_domains=(), direct_cidrs=()):
     if not selected:
         raise SystemExit("没有可发布的节点")
     if not snis:
@@ -687,7 +740,8 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
         ("__TIME__", local_stamp()), ("__BIND__", "127.0.0.1"),
         ("__IPV6__", "true" if ipv6 else "false"),
         ("__PROXIES__", proxies), ("__PROXY_GROUPS__", groups),
-        ("__RULES_BLOCK__", build_rules()),
+        ("__RULES_BLOCK__", build_rules(direct_domains, direct_cidrs)),
+        ("__CUSTOM_DNS__", build_dns_policy(direct_domains)),
     ):
         out = out.replace(key, value)
     return out
@@ -743,6 +797,10 @@ def main():
     parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
     parser.add_argument("--mtu", type=int, default=1280)
     parser.add_argument("--chain-proxy", default="", help="逗号分隔的 HTTP/SOCKS5 二级代理 URL")
+    parser.add_argument("--direct-domains", default="",
+                        help="逗号分隔的自定义直连域名，支持 *.example.com")
+    parser.add_argument("--direct-cidrs", default="",
+                        help="逗号分隔的自定义直连 CIDR，裸 IP 自动补全长前缀")
     parser.add_argument("--no-ipv6", action="store_true", help="不生成 IPv6 节点")
     parser.add_argument("--verification-file", default="", help="verify_tunnel.py 输出")
     parser.add_argument("--sub-token", default="", help="指定订阅 token（留空则读取/生成）")
@@ -773,6 +831,8 @@ def main():
     template = read_text(args.template)
     if "__PROXIES__" not in template:
         raise SystemExit("基础模板缺少 __PROXIES__ 占位符: " + args.template)
+    direct_domains = parse_direct_domains(args.direct_domains)
+    direct_cidrs = parse_direct_cidrs(args.direct_cidrs)
     include_v6 = bool(cfg["ipv6"]) and not args.no_ipv6
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [SNI] + [
         s for s in ep.get("sni_candidates", []) if s != SNI]
@@ -838,8 +898,10 @@ def main():
 
     yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6,
                             args.cc, args.test_url,
-                            "h3" if args.transport == "both" else args.transport)
-    # masque:// 链接无法表达 network: h2；both 模式只导出 H3 链接，避免
+                            "h3" if args.transport == "both" else args.transport,
+                            direct_domains=direct_domains,
+                            direct_cidrs=direct_cidrs)
+    # masque:// 链接无法表达 network: h2；只导出 H3 链接，避免
     # Shadowrocket 把 H2 终点当 H3 连接而全部超时。
     link_items = []
     for item in selected:
@@ -903,6 +965,7 @@ def main():
         "transportCounts": {name: sum(1 for item in selected
                                      if (item[2] if len(item) > 2 else "h3") == name)
                             for name in ("h3", "h2")},
+        "direct": {"domains": direct_domains, "cidrs": direct_cidrs},
         "testUrl": args.test_url, "cc": args.cc,
     }
     write_json(os.path.join(outdir, "meta.json"), meta)
