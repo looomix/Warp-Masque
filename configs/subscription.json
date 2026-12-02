@@ -1,0 +1,7 @@
+{
+  "token": "fff20a320e667673f433f552a8c83ca0",
+  "path": "configs/sub-fff20a320e667673f433f552a8c83ca0.yaml",
+  "generatedAt": "2026-12-02T08:04:23Z",
+  "rotatable": true,
+  "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。"
+}

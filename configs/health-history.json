@@ -1,0 +1,26 @@
+[
+  {
+    "checkedAt": "2026-12-02T08:04:23Z",
+    "total": 28,
+    "verified": 28,
+    "published": 28,
+    "tiers": {
+      "tunnel": 28,
+      "quic": 0,
+      "tls": 0,
+      "quic_only": 0
+    }
+  },
+  {
+    "checkedAt": "2026-12-02T08:04:18Z",
+    "total": 28,
+    "verified": 28,
+    "published": 28,
+    "tiers": {
+      "tunnel": 0,
+      "quic": 28,
+      "tls": 0,
+      "quic_only": 0
+    }
+  }
+]
