@@ -13,16 +13,25 @@ jobs:
         with:
           fetch-depth: 0
           ref: feat/h2-both
-      - name: Diagnose
+      - name: Diagnose and push
         run: |
           set +e
           cp bundle.b64 /tmp/bundle.b64
           git reset --hard d69e12093ce619f012849ab76a46d37a30d23d8c > /tmp/reset.log 2>&1
           echo "::notice::RESET:$? $(tr '\n' ' ' < /tmp/reset.log)"
           base64 -d /tmp/bundle.b64 | gunzip > /tmp/change.patch 2>/tmp/decode.log
-          echo "::notice::DECODE:$? $(tr '\n' ' ' < /tmp/decode.log) BYTES:$(wc -c < /tmp/change.patch)"
+          echo "::notice::DECODE:$? BYTES:$(wc -c < /tmp/change.patch)"
           git apply --check /tmp/change.patch > /tmp/check.log 2>&1
           echo "::notice::CHECK:$? $(tr '\n' ' ' < /tmp/check.log)"
-          git push --dry-run origin HEAD:apply/h2-both > /tmp/push.log 2>&1
-          echo "::notice::PUSH_DRYRUN:$? $(tr '\n' ' ' < /tmp/push.log)"
+          git apply --index /tmp/change.patch > /tmp/apply.log 2>&1
+          echo "::notice::APPLY:$? $(tr '\n' ' ' < /tmp/apply.log)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c apply/h2-both > /tmp/switch.log 2>&1
+          echo "::notice::SWITCH:$? $(tr '\n' ' ' < /tmp/switch.log)"
+          git add -A
+          git commit -m "feat: 增加 H2 扩展池与 H3/H2 双轨订阅" > /tmp/commit.log 2>&1
+          echo "::notice::COMMIT:$? $(tr '\n' ' ' < /tmp/commit.log)"
+          git push origin HEAD:apply/h2-both > /tmp/push.log 2>&1
+          echo "::notice::PUSH:$? $(tr '\n' ' ' < /tmp/push.log)"
           exit 0
