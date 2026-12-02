@@ -236,3 +236,43 @@ def test_chain_proxy_is_real_node(cfg):
     assert "链式出口 1" in group["proxies"]
     count, _ = v.check(data)
     assert count == 1
+
+
+def test_h2_pool_expanded(ep):
+    nodes = g.build_candidates(ep, transport="h2", h2_pool=True, count=0)
+    assert ("162.159.198.3", 443, "h2") in nodes
+    assert all(len(n) == 3 and n[2] == "h2" for n in nodes)
+
+
+def test_both_transport(ep):
+    nodes = g.build_candidates(ep, transport="both", h2_pool=True, count=0)
+    h3 = [n for n in nodes if len(n) == 2]
+    h2 = [n for n in nodes if len(n) == 3 and n[2] == "h2"]
+    assert h3 and h2
+    assert len(nodes) == len(h3) + len(h2)
+    assert not ({(n[0], n[1]) for n in h3} & {(n[0], n[1]) for n in h2})
+    assert all(n[2] == "h2" for n in h2)
+
+
+def test_render_both_writes_h2(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    selected = [("162.159.198.1", 443), ("162.159.198.3", 2053, "h2")]
+    text = g.render_yaml(template, selected, cfg,
+                         ["www.cloudflareaccess.com"], 1280, [], True,
+                         network="h3")
+    data = yaml.safe_load(text)
+    masque = [p for p in data["proxies"] if p["type"] == "masque"]
+    assert masque[0]["name"].startswith("WARP |")
+    assert masque[1]["name"].startswith("WARP H2 |")
+    assert "network" not in masque[0]
+    assert masque[1]["network"] == "h2"
+    count, _ = v.check(data)
+    assert count == 2
+
+
+def test_verify_h2_network(cfg):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import verify_tunnel as vt
+    node = {"server": "162.159.198.3", "port": 2053, "network": "h2"}
+    data = vt.single_node_config(cfg, node, "www.cloudflareaccess.com", 18000, 19000, 1280)
+    assert data["proxies"][0]["network"] == "h2"

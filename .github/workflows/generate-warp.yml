@@ -27,7 +27,7 @@ on:
         required: false
         default: '1200'
       node_count:
-        description: 节点数量上限（0 = 端点池全部 56 个；填 N 只取前 N 个）
+        description: 节点数量上限（0 = 当前传输模式全部；填 N 只取前 N 个）
         required: false
         default: '0'
       transport:
@@ -35,9 +35,9 @@ on:
         type: choice
         required: false
         default: h3
-        options: [h3, h2]
+        options: [h3, h2, both]
       h2_pool:
-        description: H2 模式使用扩展地址池（候选更多，需自行测速筛选）
+        description: H2 使用扩展地址池（候选更多，需自行测速筛选；both 也生效）
         type: boolean
         required: false
         default: false
@@ -301,8 +301,9 @@ jobs:
               errors.append('发布节点数为 0，拒绝发布空订阅')
 
           links = [x for x in open('dist/warp-masque-links.txt', encoding='utf-8').read().splitlines() if x.strip()]
-          if len(links) != published:
-              errors.append('links.txt 行数(%d) != 发布节点数(%d)' % (len(links), published))
+          expected_links = int(health.get('links', published) or 0)
+          if len(links) != expected_links:
+              errors.append('links.txt 行数(%d) != 期望链接数(%d)' % (len(links), expected_links))
 
           yaml_nodes = sum(1 for p in (yaml.safe_load(open('dist/warp-masque.yaml', encoding='utf-8')).get('proxies') or [])
                            if isinstance(p, dict) and p.get('type') == 'masque')

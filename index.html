@@ -64,7 +64,7 @@
         <div class="card step">
           <div class="step-head"><span>02</span><div><h3>配置选项</h3><p>端点池来自 <code>configs/endpoints.json</code>，本地与云端共用；失效端点只需改这一个文件。</p></div></div>
           <div class="field-grid">
-            <div class="field"><label>MASQUE 模式</label><select id="network"><option value="h3">H3（默认）</option><option value="h2">H2</option></select></div>
+            <div class="field"><label>MASQUE 模式</label><select id="network"><option value="h3">H3（默认）</option><option value="h2">H2</option><option value="both">H3 + H2（双轨）</option></select></div>
             <div class="field"><label>Endpoint 范围</label><select id="endpointMode"><option value="all">全部（v4 + v6）</option><option value="v4">仅 IPv4</option><option value="v6">仅 IPv6</option></select></div>
             <div class="field"><label>MASQUE 端口</label><select id="portMode"><option value="all">全部（7 个端口）</option><option>443</option><option>500</option><option>1701</option><option>4500</option><option>4443</option><option>8443</option><option>8095</option></select></div>
             <div class="field"><label for="nodeCount">节点数量（0 = 全部）</label><input id="nodeCount" type="number" min="0" max="500" value="0" /></div>

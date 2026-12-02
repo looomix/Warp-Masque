@@ -48,6 +48,8 @@
     v4: ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"],
     v6: ["2606:4700:103::1", "2606:4700:103::2", "2606:4700:104::1", "2606:4700:104::2"],
     ports: [443, 500, 1701, 4500, 4443, 8443, 8095],
+    h2_v4: ["162.159.198.3", "162.159.198.90", "162.159.198.171", "162.159.198.254"],
+    h2_v6: [],
     h2_ports: [443, 8443, 2053, 2096, 2087, 2083],
     known_bad_segments: ["162.159.194", "162.159.196", "162.159.197", "162.159.204", "2606:4700:102", "2606:4700:105"],
     sni_candidates: ["www.cloudflareaccess.com", "speed.cloudflare.com", "zt-masque.cloudflareclient.com"],
@@ -235,27 +237,46 @@
       state.endpoints = Object.assign({}, FALLBACK_ENDPOINTS, data);
     }
   }
+  function endpointServers(ep, mode, wantV6, h2Pool) {
+    const v4 = h2Pool ? (ep.h2_v4 && ep.h2_v4.length ? ep.h2_v4 : ep.v4) : ep.v4;
+    const v6 = h2Pool ? (ep.h2_v6 && ep.h2_v6.length ? ep.h2_v6 : ep.v6) : ep.v6;
+    if (mode === "v6") return wantV6 ? [...v6] : [];
+    if (mode === "v4") return [...v4];
+    return [...v4, ...(wantV6 ? v6 : [])];
+  }
   function nodeList() {
     const ep = state.endpoints;
     const wantV6 = $("#ipv6").checked;
     const mode = $("#endpointMode").value;
     const portValue = $("#portMode").value;
     const h2Pool = $("#h2Pool") && $("#h2Pool").checked;
-    const useH2 = $("#network").value === "h2" && h2Pool;
-    const ports = portValue === "all"
-      ? (useH2 ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports)
-      : [Number(portValue)];
-    let servers;
-    if (mode === "v6") servers = wantV6 ? [...ep.v6] : [];
-    else if (mode === "v4") servers = [...ep.v4];
-    else {
-      servers = [...ep.v4];
-      if (wantV6) servers.push(...ep.v6);
-    }
+    const network = $("#network").value;
     const custom = ($("#customEndpoint").value || "").split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
-    servers.push(...custom.filter((s) => !servers.includes(s)));
-    if (!servers.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
-    let list = servers.flatMap((server) => ports.map((port) => ({ server, port })));
+
+    const makePool = (net) => {
+      const isH2 = net === "h2";
+      const servers = endpointServers(ep, mode, wantV6, isH2 && h2Pool);
+      custom.forEach((server) => {
+        if (!servers.includes(server)) servers.push(server);
+      });
+      const useH2Ports = isH2 && (h2Pool || network === "both");
+      const ports = portValue === "all"
+        ? (useH2Ports ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports)
+        : [Number(portValue)];
+      return servers.flatMap((server) => ports.map((port) => ({ server, port, network: net })));
+    };
+
+    let list;
+    if (network === "h2") {
+      list = makePool("h2");
+    } else if (network === "h3") {
+      list = makePool("h3");
+    } else {
+      list = makePool("h3");
+      const seen = new Set(list.map((n) => `${n.server}|${n.port}`));
+      list.push(...makePool("h2").filter((n) => !seen.has(`${n.server}|${n.port}`)));
+    }
+    if (!list.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
     const count = Number($("#nodeCount").value || 0);
     if (count > 0 && count < list.length) {
       const bad = ep.known_bad_segments || [];
@@ -278,7 +299,8 @@
   function healthOf(node) {
     const nodes = state.health && state.health.nodes;
     if (!Array.isArray(nodes)) return null;
-    return nodes.find((n) => n.server === node.server && Number(n.port) === Number(node.port)) || null;
+    return nodes.find((n) => n.server === node.server && Number(n.port) === Number(node.port)
+      && (!n.network || !node.network || n.network === node.network)) || null;
   }
   function orderedNodes() {
     let list = nodeList();
@@ -345,7 +367,7 @@
     const a = state.account;
     const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
     const chainLine = $("#chainProxy").value.trim() ? "\n    dialer-proxy: 链式出口" : "";
-    const networkLine = $("#network").value === "h2" ? "\n    network: h2" : "";
+    const networkLine = node.network === "h2" ? "\n    network: h2" : "";
     const mtu = Number($("#mtu").value || 1280);
     return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${networkLine}${chainLine}`;
   }
@@ -441,14 +463,21 @@
       .replace("__RULES_BLOCK__", buildRules());
   }
   function namesOf(nodes) {
-    return nodes.map((n) => `WARP | ${n.server} | ${n.port}`);
+    return nodes.map((n) => n.network === "h2"
+      ? `WARP H2 | ${n.server} | ${n.port}`
+      : `WARP | ${n.server} | ${n.port}`);
   }
   function buildLinks() {
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 masque:// 分享链接。";
     const snis = sniList();
+    const network = $("#network").value;
+    let nodes = orderedNodes();
+    // masque:// 没有 network 参数；H2 与双轨模式只导出 H3 链接，避免把 H2 终点当 H3。
+    if (network !== "h3") nodes = nodes.filter((n) => n.network !== "h2");
+    if (!nodes.length) return "H2 模式仅提供 Mihomo YAML；masque:// 链接无法表达 network: h2。\n";
     const enc = (v) => encodeURIComponent(String(v)).replace(/%2C/g, ",");
-    return orderedNodes().map((n, i) => {
+    return nodes.map((n, i) => {
       const name = `WARP | ${n.server} | ${n.port}`;
       const params = [
         `publicKey=${enc(pemBody(a.publicKey))}`,
@@ -472,7 +501,17 @@
     state.outputs.yaml = state.manualOverride || !state.canonicalYaml ? buildYaml() : state.canonicalYaml;
     state.outputs.links = buildLinks();
     $("#result").hidden = false;
-    $("#resultMeta").textContent = `${$("#network").value.toUpperCase()} · ${orderedNodes().length} 节点 · ${state.templateSource}`;
+    const mode = $("#network").value;
+    const nodes = orderedNodes();
+    const counts = nodes.reduce((acc, n) => {
+      const key = n.network || "h3";
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    const nodeLabel = mode === "both"
+      ? `${nodes.length} 节点（H3 ${counts.h3 || 0} + H2 ${counts.h2 || 0}）`
+      : `${nodes.length} 节点`;
+    $("#resultMeta").textContent = `${mode.toUpperCase()} · ${nodeLabel} · ${state.templateSource}`;
     showTab(state.tab);
     completeWizard("generate");
   }

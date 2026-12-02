@@ -13,7 +13,7 @@
 ## 使用
 
 1. Actions → `生成 WARP MASQUE 配置` → **Run workflow**。
-2. 默认发布端点池全部 56 个节点（8 入口 × 7 端口）；`node_count` 填 N 只取前 N 个（会跨入口轮转，避免单个 IP 占满）。
+2. 默认发布 H3 全部 56 个节点（8 入口 × 7 端口）；`node_count` 填 N 只取前 N 个（会跨入口轮转，避免单个 IP 占满）。
 3. 勾选 `commit` 才会把订阅写入 `configs/` 并更新 Pages 上的地址，否则只留在 artifact。
 4. 打开 Pages 会自动读取 `configs/subscription.json`；也可以直接粘贴账号 JSON 在本地生成，不上传数据。
 
@@ -21,12 +21,18 @@
 
 | 输入 | 说明 |
 | --- | --- |
-| `node_count` | 节点数量上限，`0` = 全部 56 个 |
+| `node_count` | 节点数量上限，`0` = 当前传输模式全部（H3 为 56，both 为 88） |
 | `probe` / `verify_tunnel` | 延迟探测 / mihomo Alpha 真实握手（要求 trace 返回 `warp=on`，能剔除假节点） |
-| `transport` / `h2_pool` | 默认 h3；h2 可配合扩展地址池 |
+| `transport` / `h2_pool` | 默认 h3；可选 h2 或 both（一份订阅同时包含 H3/H2）；H2 扩展池用于更多候选地址 |
 | `sni_pool` / `mtu` / `cc` | SNI 轮换 / MTU / 拥塞控制 |
 | `chain_proxy` | 二级代理，支持 `http(s)://`、`socks5://`，可带用户名密码 |
 | `reuse_config` / `rotate_token` / `no_ipv6` / `keep_known_bad` / `legacy_path` | 复用账号 / 轮换订阅路径 / 不生成 IPv6 / 保留坏段 / 兼容旧固定路径 |
+
+### H2 与双轨
+
+`configs/endpoints.json` 的 `h2_v4` 是 H2 候选样本，默认取 `162.159.198.3/90/171/254`；这些地址只服务 H2 模式，不会混进 H3 的 `v4`。先用 `verify_tunnel` 抽样确认，再扩大范围。
+
+`transport=both` 会在一份 YAML 里同时生成 H3 与 H2 节点：H3 继续使用 `WARP | ...` 命名，H2 使用 `WARP H2 | ...` 和 `network: h2`。`masque://` 链接无法表达 `network: h2`，所以 both 模式的 `warp-masque-links.txt` 只导出 H3 节点；H2 仅通过 Mihomo YAML 提供。
 
 ## 本地验证
 

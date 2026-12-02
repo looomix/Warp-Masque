@@ -39,6 +39,8 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
     }
     if cfg.get("ipv6"):
         proxy["ipv6"] = cfg["ipv6"]
+    if node.get("network") == "h2":
+        proxy["network"] = "h2"
     return {
         "mode": "rule", "allow-lan": False,
         "mixed-port": mixed_port, "external-controller": "127.0.0.1:%d" % controller_port,
