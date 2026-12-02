@@ -1,7 +1,0 @@
-{
-  "token": "68b460a4bc2e974cf15a41beaae9f1ad",
-  "path": "configs/sub-68b460a4bc2e974cf15a41beaae9f1ad.yaml",
-  "generatedAt": "2026-12-01T02:07:59Z",
-  "rotatable": true,
-  "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。"
-}

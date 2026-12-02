@@ -1,3 +1,12 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+
+# 本地运行 / CI 临时产物
+dist/
+config.json
+usque
+usque.zip
+mihomo
+mihomo.gz
+*.log

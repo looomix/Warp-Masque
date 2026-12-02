@@ -190,3 +190,49 @@ def test_token_reused_across_runs(tmp_path):
     g.write_json(str(published / "subscription.json"), {"token": "b" * 32})
     assert g.resolve_token(str(outdir), False, [str(published)]) == "b" * 32
     assert g.resolve_token(str(outdir), True, [str(published)]) != "b" * 32
+
+
+def test_count_spreads_across_entries(ep):
+    """限量节点时应在入口之间轮转，避免某个 IP 占满全部名额。"""
+    nodes = g.build_candidates(ep, count=10)
+    assert len(nodes) == 10
+    assert len({n[0] for n in nodes}) >= 5
+
+
+def test_health_skipped_when_no_probe(ep):
+    nodes = [{"server": "162.159.198.1", "port": 443, "family": "v4", "ok": False,
+              "latencyMs": None, "method": "跳过", "tier": "unverified",
+              "error": None, "unroutable": False, "verified": False,
+              "kept": True, "reason": "跳过测速"}]
+    health = g.make_health(nodes, nodes, 1, 1200, False, {"enabled": False}, ep,
+                           probed=False)
+    assert health["skipped"] is True
+    assert not any("全部无响应" in hint for hint in health["hints"])
+
+
+def test_validate_rejects_unused_group(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    selected = [("162.159.198.1", 443)]
+    data = yaml.safe_load(g.render_yaml(template, selected, cfg,
+                                        ["www.cloudflareaccess.com"], 1280, [], True))
+    data["proxy-groups"].append({"name": "🍃 应用净化", "type": "select",
+                                 "proxies": ["REJECT"]})
+    with pytest.raises(SystemExit):
+        v.check(data)
+
+
+def test_chain_proxy_is_real_node(cfg):
+    """二级代理必须先定义成 proxy，策略组不能直接引用 URL。"""
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    text = g.render_yaml(template, [("162.159.198.1", 443)], cfg,
+                         ["www.cloudflareaccess.com"], 1280,
+                         ["socks5://user:pass@127.0.0.1:1080"], True)
+    data = yaml.safe_load(text)
+    chain = [p for p in data["proxies"] if p["type"] == "socks5"]
+    assert chain and chain[0]["server"] == "127.0.0.1"
+    assert chain[0]["port"] == 1080
+    assert chain[0]["username"] == "user"
+    group = next(x for x in data["proxy-groups"] if x["name"] == "链式出口")
+    assert "链式出口 1" in group["proxies"]
+    count, _ = v.check(data)
+    assert count == 1

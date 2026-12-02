@@ -13,6 +13,11 @@ tcp-concurrent: true
 log-level: info
 global-ua: clash.meta
 profile-update-interval: 4
+# 使用 jsDelivr CDN 下载 Geo 数据，避免客户端启动时直连 GitHub 失败
+geox-url:
+  geoip: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
+  geosite: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
+  mmdb: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"
 
 external-controller: 127.0.0.1:9090
 profile:

@@ -13,6 +13,7 @@
 
 const CACHE_TTL = 4 * 60 * 60 * 1000;
 const LOCK_TTL = 15 * 60 * 1000;
+const SESSION_TTL = 7 * 24 * 60 * 60 * 1000;
 const COOKIE = "warp_sid";
 const MAX_FAILS = 8;
 
@@ -75,7 +76,11 @@ function cookieHeader(token) {
   return `warp_sid=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=604800`;
 }
 async function sessionToken(info) {
-  const payload = b64u(enc.encode(JSON.stringify(info)));
+  const now = Date.now();
+  const payload = b64u(enc.encode(JSON.stringify({
+    iat: info.iat || now,
+    exp: info.exp || now + SESSION_TTL,
+  })));
   const sig = await hmac(info.secret, payload);
   return `${payload}.${b64u(sig)}`;
 }
@@ -85,8 +90,14 @@ async function validSession(request, info) {
   if (!raw) return false;
   const [payload, sig] = raw.slice(COOKIE.length + 1).split(".");
   if (!payload || !sig) return false;
-  const expected = await hmac(info.secret, payload);
-  return constantEqual(unb64u(sig), expected);
+  try {
+    const expected = await hmac(info.secret, payload);
+    if (!constantEqual(unb64u(sig), expected)) return false;
+    const data = JSON.parse(dec.decode(unb64u(payload)));
+    return Boolean(data.exp) && data.exp > Date.now();
+  } catch {
+    return false;  // 损坏 / 伪造的 cookie 一律视为未登录
+  }
 }
 async function adminInfo(request, env) {
   const c = await cred(env);

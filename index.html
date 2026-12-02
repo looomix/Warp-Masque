@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Cloudflare WARP 配置生成器 · Warp Masque</title>
-    <meta name="description" content="一键注册 Cloudflare WARP，生成 MASQUE Clash / Mihomo / Shadowrocket 配置，支持真实隧道验证、端点优选与随机 token 订阅。" />
+    <meta name="description" content="通过 GitHub Actions 注册 Cloudflare WARP，生成 MASQUE 的 Mihomo / Shadowrocket 配置，支持真实隧道验证、端点优选与 token 订阅。" />
     <meta name="theme-color" content="#0f172a" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230f172a'/%3E%3Cpath d='M14 16h10l16 20V16h10v32H40L24 28v20H14z' fill='%2360a5fa'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="assets/style.css" />
@@ -27,7 +27,6 @@
         <div class="wizard" id="wizard">
           <span id="step-generate">① 生成配置</span><span id="step-subscribe">② 复制订阅</span><span id="step-check">③ 运行自检</span>
         </div>
-        <div class="notice" id="versionBanner" hidden></div>
         <div class="statusbar" id="statusbar">
           <div class="stat"><span>上次生成</span><b id="statLast">读取中…</b></div>
           <div class="stat"><span>节点 / 已验证</span><b id="statNodes">—</b></div>
@@ -39,7 +38,7 @@
         <div class="section-head"><div><p class="kicker">GENERATOR</p><h2>三步生成配置</h2><p class="muted">云端 Actions 注册并生成订阅；也可以本地粘贴账号 JSON 直接转换，不上传任何数据。</p></div></div>
 
         <div class="card step">
-          <div class="step-head"><span>01</span><div><h3>云端一键生成</h3><p>Runner 内运行 usque 注册设备、分层探测并按延迟排序。新增真实隧道验证与 token 轮换选项。</p></div></div>
+          <div class="step-head"><span>01</span><div><h3>云端一键生成</h3><p>Runner 内运行 usque 注册设备、分层探测并按延迟排序，支持真实隧道验证与 token 轮换。</p></div></div>
           <div class="account-actions">
             <a class="btn btn-primary" id="actionsLink" href="#" target="_blank" rel="noopener">在 Actions 中一键生成</a>
             <button type="button" class="btn btn-mini" id="clearNow">一键清空生成信息</button>

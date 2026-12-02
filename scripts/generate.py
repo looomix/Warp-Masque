@@ -19,7 +19,6 @@ Usage:
 import argparse
 import json
 import os
-import random
 import re
 import socket
 import ssl
@@ -52,6 +51,7 @@ SNI = "www.cloudflareaccess.com"
 KERNEL_HINT = "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type"
 NO_ROUTE_CODES = {101, 113, 51, 65, 10051, 10065}
 MRS_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite"
+GEOIP_MRS_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip"
 ACL_BASE = "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash"
 AI_DOMAINS = [
     "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com",
@@ -146,15 +146,21 @@ def net_error(exc):
     return (str(exc)[:60] or type(exc).__name__)
 
 
-def host_has_ipv6(ep):
-    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
+def udp_probe(host, port=443, timeout=1.0):
+    """能否向该地址发起 UDP 连接（不实际发包），用于判断本机是否有对应出口。"""
+    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_DGRAM)
     try:
-        sock.connect((ep["v6"][0], 443))
+        sock.settimeout(timeout)
+        sock.connect((host, port))
         return True
     except OSError:
         return False
     finally:
         sock.close()
+
+
+def host_has_ipv6(ep):
+    return udp_probe(ep["v6"][0], 443)
 
 
 # --------------------------------------------------------- candidate pool ---
@@ -195,7 +201,8 @@ def select_candidates(candidates, count, ep):
     for pair in ordered:
         buckets.setdefault(pair[0], []).append(pair)
     round_robin = []
-    keys = sorted(buckets)
+    # 入口按各自最优组合的全局排名排序，再逐轮各取一个端口，避免某一入口占满名额
+    keys = sorted(buckets, key=lambda key: rank(buckets[key][0]))
     while len(round_robin) < len(candidates):
         added = False
         for key in keys:
@@ -206,15 +213,7 @@ def select_candidates(candidates, count, ep):
                     break
         if not added:
             break
-    selected = round_robin[:count]
-    # 轮转后把已知最优组合补回前面
-    head = [p for p in ordered if p in selected]
-    for pair in ordered:
-        if len(head) >= count:
-            break
-        if pair not in head:
-            head.append(pair)
-    return head[:count]
+    return round_robin[:count]
 
 
 # ---------------------------------------------------------------- probing ---
@@ -359,7 +358,8 @@ def apply_verification(nodes, verification, max_latency=None):
     return nodes, passed, failed
 
 
-def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, ep):
+def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, ep,
+                probed=True):
     ports = {}
     for result in results:
         item = ports.setdefault(result["port"], {"port": result["port"], "ok": 0, "fail": 0})
@@ -368,18 +368,22 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
     unverified = [n for n in nodes if n["kept"] and not n["verified"]]
     slow = [n for n in nodes if n["verified"] and not n["kept"]]
     hints = []
-    if not verified:
-        hints.append("Runner 侧没有任何端点通过探测：可先勾选“跳过测速”发布，再确认 Runner 出口允许 UDP。")
-    if v6_unroutable:
-        hints.append("Runner 没有 IPv6 出口：IPv6 端点仍写入订阅，客户端有 IPv6 时才可用。")
-    dead = [str(p["port"]) for p in ports.values() if p["ok"] == 0]
-    if dead:
-        hints.append("端口 " + " / ".join(dead) + " 全部无响应，已按端口剔除。")
-    if slow:
-        hints.append("%d 个端点超过 %dms 已剔除。" % (len(slow), max_latency))
-    if ep.get("known_bad_segments"):
-        hints.append("endpoints.json 标记了 %d 个“回包但握手失败”网段，已剔除。" %
-                     len(ep["known_bad_segments"]))
+    if not probed:
+        hints.append("本次跳过测速：节点按端点池默认顺序发布，延迟与可用性未知。")
+    else:
+        if not verified:
+            hints.append("Runner 侧没有任何端点通过探测：可先勾选“跳过测速”发布，再确认 Runner 出口允许 UDP。")
+        if v6_unroutable:
+            hints.append("Runner 没有 IPv6 出口：IPv6 端点仍写入订阅，客户端有 IPv6 时才可用。")
+        dead = [str(p["port"]) for p in ports.values() if p["ok"] == 0]
+        if dead:
+            hints.append("端口 " + " / ".join(dead) + " 全部无响应，已按端口剔除。")
+        if slow:
+            hints.append("%d 个端点超过 %dms 已剔除。" % (len(slow), max_latency))
+        bad_prefixes = tuple(ep.get("known_bad_segments") or [])
+        if bad_prefixes and any(r["server"].startswith(bad_prefixes) for r in results):
+            hints.append("endpoints.json 标记了 %d 个“回包但握手失败”网段，本次命中并剔除。" %
+                         len(bad_prefixes))
     if tunnel.get("enabled"):
         skipped = int(tunnel.get("skipped") or 0)
         hints.append("真实隧道握手验证：通过 %d / 失败 %d%s；tunnel 级节点优先。" %
@@ -392,6 +396,7 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
         "maxLatency": max_latency, "total": len(results),
         "verified": len(verified), "unverified": len(unverified),
         "published": published, "dropped": len(results) - published,
+        "skipped": not probed,
         "ports": sorted(ports.values(), key=lambda p: p["port"]),
         "tiers": {
             "tunnel": sum(1 for n in nodes if n.get("tier") == "tunnel"),
@@ -444,7 +449,52 @@ def masque_link(name, server, port, cfg, sni):
     return "masque://%s:%d?%s#%s" % (host, port, params, enc(name))
 
 
-def build_groups(names, by_server, chain_proxy, test_url=TEST_URL):
+def build_chain_proxies(urls):
+    """把 http(s)/socks5 二级代理 URL 转成真正的 proxy 条目。
+
+    策略组只能引用已定义的节点名，直接塞 URL 会被 mihomo 拒绝
+    （'socks5://...' not found），所以必须先落成 proxy 再进组。
+    """
+    entries = []
+    for index, raw in enumerate(urls, 1):
+        value = str(raw).strip()
+        if not value:
+            continue
+        parts = urllib.parse.urlsplit(value)
+        scheme = parts.scheme.lower()
+        if scheme not in ("http", "https", "socks5", "socks5h"):
+            raise SystemExit("二级代理只支持 http/https/socks5/socks5h: " + value)
+        if not parts.hostname or not parts.port:
+            raise SystemExit("二级代理缺少主机或端口: " + value)
+        entry = {
+            "name": "链式出口 %d" % index,
+            "type": "socks5" if scheme.startswith("socks5") else "http",
+            "server": parts.hostname,
+            "port": parts.port,
+        }
+        if scheme == "https":
+            entry["tls"] = True
+        if parts.username:
+            entry["username"] = urllib.parse.unquote(parts.username)
+        if parts.password:
+            entry["password"] = urllib.parse.unquote(parts.password)
+        entries.append(entry)
+    return entries
+
+
+def chain_block(entry):
+    text = '  - name: "%s"\n    type: %s\n    server: %s\n    port: %d' % (
+        entry["name"], entry["type"], q(entry["server"]), entry["port"])
+    if entry.get("tls"):
+        text += "\n    tls: true"
+    if entry.get("username"):
+        text += '\n    username: "%s"' % entry["username"].replace('"', '\\"')
+    if entry.get("password"):
+        text += '\n    password: "%s"' % entry["password"].replace('"', '\\"')
+    return text
+
+
+def build_groups(names, by_server, chain_names, test_url=TEST_URL):
     """按入口 IP 分层：每个入口选最快端口，自动选择只在入口组之间竞速。"""
     ind = lambda values, n=6: "\n".join(" " * n + "- %s" % value for value in values)
     entry_names = []
@@ -460,14 +510,12 @@ def build_groups(names, by_server, chain_proxy, test_url=TEST_URL):
     service_groups = [
         ("🤖 AI服务", ["🚀 节点选择", "♻️ 自动选择", "DIRECT"]),
         ("📹 油管视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]),
-        ("🎥 奈飞视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]),
         ("🌍 国外媒体", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]),
         ("📲 电报信息", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]),
         ("Ⓜ️ 微软服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]),
         ("🍎 苹果服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]),
         ("🎯 全球直连", ["DIRECT", "🚀 节点选择", "♻️ 自动选择"]),
         ("🛑 全球拦截", ["REJECT", "DIRECT"]),
-        ("🍃 应用净化", ["REJECT", "DIRECT"]),
         ("🐟 漏网之鱼", ["🚀 节点选择", "🎯 全球直连"]),
     ]
     top = [
@@ -476,8 +524,8 @@ def build_groups(names, by_server, chain_proxy, test_url=TEST_URL):
         ("☑️ 手动切换", names),
         ("🔄 故障转移", names),
     ]
-    if chain_proxy:
-        top.append(("链式出口", chain_proxy))
+    if chain_names:
+        top.append(("链式出口", chain_names))
     for gname, proxies in top + service_groups:
         kind = "url-test" if gname == "♻️ 自动选择" else "fallback" if gname == "🔄 故障转移" else "select"
         extra = ""
@@ -495,6 +543,11 @@ def build_rules():
     providers = "\n".join(
         '  %s: {type: http, behavior: domain, format: mrs, url: "%s/%s.mrs", interval: 86400}'
         % (name, MRS_BASE, name) for name in mrs
+    )
+    geoip = {"geoip_lan": "private", "geoip_cn": "cn"}
+    providers += "\n" + "\n".join(
+        '  %s: {type: http, behavior: ipcidr, format: mrs, url: "%s/%s.mrs", interval: 86400}'
+        % (key, GEOIP_MRS_BASE, name) for key, name in geoip.items()
     )
     acl = {
         "acl_ad": "BanAD.list", "acl_ai": "Ruleset/OpenAi.list",
@@ -520,24 +573,29 @@ def build_rules():
         "  - RULE-SET,microsoft,Ⓜ️ 微软服务",
         "  - RULE-SET,apple,🍎 苹果服务",
         "  - RULE-SET,acl_media,🌍 国外媒体",
-        "  - GEOIP,LAN,🎯 全球直连,no-resolve",
-        "  - GEOIP,CN,🎯 全球直连,no-resolve",
+        "  - RULE-SET,geoip_lan,🎯 全球直连",
+        "  - RULE-SET,geoip_cn,🎯 全球直连",
         "  - MATCH,🐟 漏网之鱼",
     ]
     return "\nrule-providers:\n%s\n\nrules:\n%s\n" % (providers, "\n".join(rules))
 
 
-def render_yaml(template, selected, cfg, snis, mtu, chain_proxy, ipv6,
+def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
                 cc="bbr", test_url=TEST_URL, network="h3"):
     names = ["WARP | %s | %d" % (s, p) for s, p in selected]
     by_server = {}
     for name, (server, port) in zip(names, selected):
         by_server.setdefault(server, []).append(name)
-    proxies = "\n\n".join(
-        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu, chain_proxy, cc, network)
+    chains = build_chain_proxies(chain_urls)
+    chain_names = [entry["name"] for entry in chains]
+    blocks = [
+        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu,
+                    bool(chain_names), cc, network)
         for i, (name, (server, port)) in enumerate(zip(names, selected))
-    )
-    groups = build_groups(names, by_server, chain_proxy, test_url)
+    ]
+    blocks += [chain_block(entry) for entry in chains]
+    proxies = "\n\n".join(blocks)
+    groups = build_groups(names, by_server, chain_names, test_url)
     out = template
     for key, value in (
         ("__TIME__", local_stamp()), ("__BIND__", "127.0.0.1"),
@@ -626,7 +684,11 @@ def main():
     outdir = args.outdir
     os.makedirs(outdir, exist_ok=True)
 
-    verification = read_json(args.verification_file) if args.verification_file else None
+    verification = None
+    if args.verification_file:
+        verification = read_json(args.verification_file)
+        if verification is None:
+            raise SystemExit("无法读取隧道验证结果: " + args.verification_file)
     tunnel = {"enabled": bool(verification)}
     if args.no_probe:
         nodes = [dict(server=s, port=p, family=family(s), ok=False, latencyMs=None,
@@ -670,7 +732,7 @@ def main():
         for i, (s, p) in enumerate(selected)
     ) + "\n"
     health = make_health(results, nodes, len(selected), args.max_latency,
-                         v6_unroutable, tunnel, ep)
+                         v6_unroutable, tunnel, ep, probed=not args.no_probe)
     if not kept:
         health["fallback"] = True
 
