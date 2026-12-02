@@ -49,6 +49,14 @@ on:
         description: 二级代理 URL（逗号分隔，http:// 或 socks5://；留空直连）
         required: false
         default: ''
+      direct_domains:
+        description: 自定义直连域名（逗号分隔，支持 *.example.com；留空不启用）
+        required: false
+        default: ''
+      direct_cidrs:
+        description: 自定义直连 CIDR（逗号分隔，裸 IP 自动补全长前缀；留空不启用）
+        required: false
+        default: ''
       mtu:
         description: MASQUE MTU（稳定 1280 / 速度 1400）
         required: false
@@ -172,6 +180,8 @@ jobs:
           H2_POOL: ${{ inputs.h2_pool }}
           SNI_POOL: ${{ inputs.sni_pool }}
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
+          DIRECT_DOMAINS: ${{ inputs.direct_domains }}
+          DIRECT_CIDRS: ${{ inputs.direct_cidrs }}
           MTU: ${{ inputs.mtu || '1280' }}
           CC: ${{ inputs.cc || 'bbr' }}
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
@@ -180,7 +190,7 @@ jobs:
           ROTATE_TOKEN: ${{ inputs.rotate_token }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL")
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS")
           [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
@@ -233,6 +243,8 @@ jobs:
           H2_POOL: ${{ inputs.h2_pool }}
           SNI_POOL: ${{ inputs.sni_pool }}
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
+          DIRECT_DOMAINS: ${{ inputs.direct_domains }}
+          DIRECT_CIDRS: ${{ inputs.direct_cidrs }}
           MTU: ${{ inputs.mtu || '1280' }}
           CC: ${{ inputs.cc || 'bbr' }}
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
@@ -240,8 +252,9 @@ jobs:
           NO_IPV6: ${{ inputs.no_ipv6 }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --verification-file dist/verification.json)
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS" --verification-file dist/verification.json)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
+          [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
           if [ -n "${CUSTOM_ENDPOINT:-}" ]; then
             IFS=',' read -ra CUSTOMS <<< "$CUSTOM_ENDPOINT"
