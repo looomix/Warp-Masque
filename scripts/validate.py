@@ -49,6 +49,8 @@ def check(data):
             for key in ("server", "port", "private-key", "public-key", "ip", "dns", "sni"):
                 if not proxy.get(key):
                     fail("节点 %s 缺少 %s" % (name, key))
+            if proxy.get("network") not in (None, "h3", "h2"):
+                fail("节点 %s 的 network 只能是 h3/h2" % name)
             masque_names.append(name)
             continue
         # 只允许二级代理（http/socks5），且必须挂在 链式出口 组里
