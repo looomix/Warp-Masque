@@ -120,6 +120,7 @@ jobs:
           python3 -m pytest tests -q
           python3 -m py_compile scripts/generate.py scripts/validate.py scripts/verify_tunnel.py
           node --check assets/app.js
+          node --check worker/src/index.js
           echo "Python / JS 语法检查通过"
 
       - name: 下载 usque（带重试）
@@ -274,7 +275,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet pyyaml
           python3 scripts/validate.py dist/warp-masque.yaml
           python3 - <<'PY'
           import json, os, re, sys

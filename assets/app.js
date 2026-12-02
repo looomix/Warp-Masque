@@ -11,14 +11,17 @@
   function repoInfo() {
     const match = /^([\w-]+)\.github\.io$/i.exec(location.hostname || "");
     if (match) {
+      const owner = match[1];
       const segment = location.pathname.split("/").filter(Boolean)[0];
-      return { owner: match[1], repo: segment || `${match[1]}.github.io` };
+      if (!segment || segment === `${owner}.github.io`) return { owner, repo: `${owner}.github.io` };
+      return { owner, repo: segment };
     }
     return FALLBACK;
   }
 
   const REPO = repoInfo();
-  const PAGES_BASE = `https://${REPO.owner}.github.io/${REPO.repo}`;
+  const USER_SITE = REPO.repo === `${REPO.owner}.github.io`;
+  const PAGES_BASE = USER_SITE ? `https://${REPO.owner}.github.io` : `https://${REPO.owner}.github.io/${REPO.repo}`;
   const RAW_BASE = `https://raw.githubusercontent.com/${REPO.owner}/${REPO.repo}/main`;
   const JSD_BASE = `https://cdn.jsdelivr.net/gh/${REPO.owner}/${REPO.repo}@main`;
   const ACTIONS_URL = `https://github.com/${REPO.owner}/${REPO.repo}/actions/workflows/generate-warp.yml`;
@@ -32,12 +35,13 @@
   const LS_LIBRARY = "warpgen.accounts.v1";
   const LS_LIBRARY_SELECTED = "warpgen.account.selected.v1";
   const LS_WIZARD = "warpgen.wizard.v1";
-  const LS_VERSION_MUTE = "warpgen.version.mute.v1";
   const AI_DOMAINS = [
     "chatgpt.com", "openai.com", "oaistatic.com", "oaiusercontent.com",
     "anthropic.com", "claude.ai", "claudeusercontent.com",
-    "gemini.google.com", "aistudio.google.com", "x.ai", "grok.com",
-    "perplexity.ai", "mistral.ai", "deepseek.com", "kimi.com", "zhipuai.cn",
+    "gemini.google.com", "aistudio.google.com", "generativelanguage.googleapis.com",
+    "notebooklm.google.com", "x.ai", "grok.com", "perplexity.ai", "mistral.ai",
+    "cohere.ai", "groq.com", "openrouter.ai", "cursor.com", "windsurf.com",
+    "deepseek.com", "kimi.com", "zhipuai.cn", "dashscope.aliyuncs.com",
     "huggingface.co", "replicate.com",
   ];
   const FALLBACK_ENDPOINTS = {
@@ -73,6 +77,9 @@
     const text = String(value);
     return /[: ]/.test(text) ? `"${text.replace(/"/g, '\\"')}"` : text;
   };
+  const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+  }[ch]));
 
   /* -------------------------------------------------------------- 本地记忆 --- */
 
@@ -302,18 +309,47 @@
   function chainList() {
     return ($("#chainProxy").value || "").split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
   }
+  function chainEntries() {
+    return chainList().map((raw, index) => {
+      let url;
+      try { url = new URL(raw); } catch { throw new Error(`二级代理地址无效：${raw}`); }
+      const scheme = url.protocol.replace(":", "").toLowerCase();
+      if (!["http", "https", "socks5", "socks5h"].includes(scheme)) {
+        throw new Error(`二级代理只支持 http/https/socks5：${raw}`);
+      }
+      if (!url.hostname || !url.port) throw new Error(`二级代理缺少主机或端口：${raw}`);
+      const entry = {
+        name: `链式出口 ${index + 1}`,
+        type: scheme.startsWith("socks5") ? "socks5" : "http",
+        server: url.hostname.replace(/^\[|\]$/g, ""),
+        port: Number(url.port),
+      };
+      if (scheme === "https") entry.tls = true;
+      if (url.username) entry.username = decodeURIComponent(url.username);
+      if (url.password) entry.password = decodeURIComponent(url.password);
+      return entry;
+    });
+  }
+  function chainBlock(entry) {
+    const quote = (v) => `"${String(v).replace(/"/g, '\\"')}"`;
+    let text = `  - name: ${quote(entry.name)}\n    type: ${entry.type}\n    server: ${q(entry.server)}\n    port: ${entry.port}`;
+    if (entry.tls) text += "\n    tls: true";
+    if (entry.username) text += `\n    username: ${quote(entry.username)}`;
+    if (entry.password) text += `\n    password: ${quote(entry.password)}`;
+    return text;
+  }
 
   /* --------------------------------------------------------- 配置生成 --- */
 
   function proxyBlock(name, node, sni, note) {
     const a = state.account;
     const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
-    const chainLine = chainList().length ? "\n    dialer-proxy: 链式出口" : "";
+    const chainLine = $("#chainProxy").value.trim() ? "\n    dialer-proxy: 链式出口" : "";
     const networkLine = $("#network").value === "h2" ? "\n    network: h2" : "";
     const mtu = Number($("#mtu").value || 1280);
     return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${networkLine}${chainLine}`;
   }
-  function buildGroups(names, byServer) {
+  function buildGroups(names, byServer, chainNames) {
     const ind = (values, n = 6) => values.map((v) => `${" ".repeat(n)}- ${v}`).join("\n");
     const blocks = [];
     const entries = [];
@@ -322,25 +358,22 @@
       entries.push(gname);
       blocks.push(`  - name: ${q(gname)}\n    type: url-test\n    url: ${testUrl()}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n${ind(byServer[server])}`);
     });
-    const chains = chainList();
     const top = [
       ["🚀 节点选择", "select", ["♻️ 自动选择", "🔄 故障转移", "☑️ 手动切换", "DIRECT"], ""],
       ["♻️ 自动选择", "url-test", entries, `\n    url: ${testUrl()}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true`],
       ["☑️ 手动切换", "select", names, ""],
       ["🔄 故障转移", "fallback", names, `\n    url: ${testUrl()}\n    interval: 180\n    lazy: true`],
     ];
-    if (chains.length) top.push(["链式出口", "select", chains, ""]);
+    if (chainNames.length) top.push(["链式出口", "select", chainNames, ""]);
     const services = [
       ["🤖 AI服务", ["🚀 节点选择", "♻️ 自动选择", "DIRECT"]],
       ["📹 油管视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]],
-      ["🎥 奈飞视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]],
       ["🌍 国外媒体", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]],
       ["📲 电报信息", ["🚀 节点选择", "♻️ 自动选择", "🎯 全球直连"]],
       ["Ⓜ️ 微软服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]],
       ["🍎 苹果服务", ["🎯 全球直连", "🚀 节点选择", "♻️ 自动选择"]],
       ["🎯 全球直连", ["DIRECT", "🚀 节点选择", "♻️ 自动选择"]],
       ["🛑 全球拦截", ["REJECT", "DIRECT"]],
-      ["🍃 应用净化", ["REJECT", "DIRECT"]],
       ["🐟 漏网之鱼", ["🚀 节点选择", "🎯 全球直连"]],
     ];
     [...top, ...services.map(([name, proxies]) => [name, "select", proxies, ""])].forEach(([name, type, proxies, extra]) => {
@@ -351,9 +384,13 @@
   function buildRules() {
     if (!$("#rules").checked) return "\nrule-providers: {}\n\nrules:\n  - MATCH,🚀 节点选择\n";
     const base = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite";
+    const geoipBase = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip";
     const acl = "https://cdn.jsdelivr.net/gh/ACL4SSR/ACL4SSR@master/Clash";
     const sets = ["private", "cn", "google", "youtube", "telegram", "github", "microsoft", "apple"];
     const providers = sets.map((n) => `  ${n}: {type: http, behavior: domain, format: mrs, url: "${base}/${n}.mrs", interval: 86400}`);
+    [
+      ["geoip_lan", "private"], ["geoip_cn", "cn"],
+    ].forEach(([key, name]) => providers.push(`  ${key}: {type: http, behavior: ipcidr, format: mrs, url: "${geoipBase}/${name}.mrs", interval: 86400}`));
     [
       ["acl_ad", "BanAD.list"], ["acl_ai", "Ruleset/OpenAi.list"],
       ["acl_media", "ProxyMedia.list"], ["acl_lan", "LocalAreaNetwork.list"],
@@ -368,7 +405,7 @@
       "  - RULE-SET,github,🚀 节点选择", "  - RULE-SET,google,🚀 节点选择",
       "  - RULE-SET,microsoft,Ⓜ️ 微软服务", "  - RULE-SET,apple,🍎 苹果服务",
       "  - RULE-SET,acl_media,🌍 国外媒体",
-      "  - GEOIP,LAN,🎯 全球直连,no-resolve", "  - GEOIP,CN,🎯 全球直连,no-resolve",
+      "  - RULE-SET,geoip_lan,🎯 全球直连", "  - RULE-SET,geoip_cn,🎯 全球直连",
       "  - MATCH,🐟 漏网之鱼",
     );
     return `\nrule-providers:\n${providers.join("\n")}\n\nrules:\n${rules.join("\n")}\n`;
@@ -377,17 +414,21 @@
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE private_key 或 endpoint_pub_key，无法生成 Clash YAML。";
     const nodes = orderedNodes();
+    const names = namesOf(nodes);
     const snis = sniList();
+    const chains = chainEntries();
     const byServer = {};
-    namesOf(nodes).forEach((name, i) => {
+    names.forEach((name, i) => {
       const server = nodes[i].server;
       (byServer[server] || (byServer[server] = [])).push(name);
     });
-    const proxies = nodes.map((node, i) => {
+    const blocks = nodes.map((node, i) => {
       const hit = healthOf(node);
       const note = hit && hit.publishedNote ? hit.publishedNote : "未测速";
-      return proxyBlock(namesOf(nodes)[i], node, snis[i % snis.length], note);
-    }).join("\n\n");
+      return proxyBlock(names[i], node, snis[i % snis.length], note);
+    });
+    chains.forEach((entry) => blocks.push(chainBlock(entry)));
+    const proxies = blocks.join("\n\n");
     if (!state.template) {
       throw new Error("模板未加载：请通过 http(s) 访问页面，或确认 configs/base-template.yaml 可读取");
     }
@@ -396,7 +437,7 @@
       .replace("__BIND__", "127.0.0.1")
       .replace(/__IPV6__/g, $("#ipv6").checked && a.ipv6 ? "true" : "false")
       .replace("__PROXIES__", proxies)
-      .replace("__PROXY_GROUPS__", buildGroups(namesOf(nodes), byServer))
+      .replace("__PROXY_GROUPS__", buildGroups(names, byServer, chains.map((entry) => entry.name)))
       .replace("__RULES_BLOCK__", buildRules());
   }
   function namesOf(nodes) {
@@ -442,9 +483,10 @@
     const account = root && root.success && root.content ? root.content : root;
     const privateKey = account.private_key || account.privateKey || "";
     const publicKey = account.endpoint_pub_key || account.public_key || "";
-    const ipv4 = account.ipv4 || account.address || "172.16.0.2";
+    const ipv4 = account.ipv4 || account.address || "";
     const ipv6 = account.ipv6 || "";
     if (!privateKey) throw new Error("账号缺少 private_key");
+    if (!ipv4) throw new Error("账号缺少 ipv4");
     state.account = { privateKey, publicKey, ipv4, ipv6, raw: $("#accountText").value.trim() };
   }
   async function copyText(text, message = "已复制") {
@@ -506,14 +548,14 @@
       const tier = n.tier || (n.verified ? "quic" : "unreachable");
       const label = { tunnel: "隧道已验证", quic: "QUIC 已验证", tls: "TLS 可达", unverified: "未验证", quic_only: "仅回包", tunnel_failed: "握手失败", unreachable: "不可达" }[tier] || tier;
       const cls = n.kept === false ? "fail" : tier === "tunnel" ? "ok" : "warn";
-      const detail = n.error ? `<span class="err">${n.error}</span>` : (n.reason || "—");
-      return `<tr><td><code>${n.server}</code></td><td>${n.port}</td><td><span class="badge ${cls}">${label}</span></td><td>${n.latencyMs != null ? n.latencyMs + " ms" : "—"}</td><td>${n.method || "—"}</td><td>${detail}</td></tr>`;
+      const detail = n.error ? `<span class="err">${esc(n.error)}</span>` : esc(n.reason || "—");
+      return `<tr><td><code>${esc(n.server)}</code></td><td>${esc(n.port)}</td><td><span class="badge ${cls}">${label}</span></td><td>${n.latencyMs != null ? n.latencyMs + " ms" : "—"}</td><td>${esc(n.method || "—")}</td><td>${detail}</td></tr>`;
     }).join("");
     const tiers = health.tiers || {};
     table.innerHTML = `
       <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms</span></div>
       <table class="data-table"><thead><tr><th>端点</th><th>端口</th><th>结果</th><th>延迟</th><th>方式</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
-    const hintList = (health.hints || []).map((h) => `<li>${h}</li>`).join("");
+    const hintList = (health.hints || []).map((h) => `<li>${esc(h)}</li>`).join("");
     hints.innerHTML = hintList ? `<div class="hint-block-in"><b>排查提示</b><ul>${hintList}</ul></div>` : "";
     renderTrend();
   }
@@ -584,7 +626,7 @@
     rows.push(checkRow("warn", "内核要求", KERNEL_HINT));
     box.innerHTML = rows.join("");
     $("#checkMeta").textContent = `上次自检：${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
-    if (hints.length) $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${h}</li>`).join("")}</ul></div>`;
+    if (hints.length) $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>`;
     completeWizard("check");
   }
 
@@ -641,21 +683,15 @@
     writeStore(LS_WIZARD, state.wizard);
     renderWizard();
   }
-  async function checkVersion() {
-    if (flag(LS_VERSION_MUTE)) return;
-    const release = await fetchJson(`https://api.github.com/repos/${REPO.owner}/${REPO.repo}/releases/latest`);
-    const banner = $("#versionBanner");
-    if (!release || !banner) return;
-    if (release.tag_name && !release.tag_name.includes("3.1.0")) {
-      banner.innerHTML = `发现新版本 <b>${release.tag_name}</b> · <a href="${release.html_url}" target="_blank" rel="noopener">查看更新</a> <button type="button" id="muteVersion">不再提示</button>`;
-      banner.hidden = false;
-      $("#muteVersion").addEventListener("click", () => { setFlag(LS_VERSION_MUTE, true); banner.hidden = true; });
-    }
-  }
   function exportDiagnostic() {
+    const meta = state.meta ? { ...state.meta } : null;
+    if (meta) {
+      delete meta.token;
+      delete meta.subscriptionPath;
+    }
     const payload = {
       generatedAt: new Date().toISOString(), templateSource: state.templateSource,
-      endpoints: state.endpoints, meta: state.meta,
+      endpoints: state.endpoints, meta,
       health: state.health ? { tiers: state.health.tiers, verified: state.health.verified,
         total: state.health.total, dropped: state.health.dropped } : null,
       options: { network: $("#network").value, count: $("#nodeCount").value,
@@ -785,17 +821,14 @@
       return;
     }
     status("正在读取已发布的配置…");
-    let account = null;
     let yaml = null;
-    const stamp = Date.now();
     const sub = await fetchJson("configs/subscription.json");
     if (sub && sub.path && /^configs\/sub-[a-f0-9]{32}\.yaml$/.test(sub.path)) {
       state.subscription = sub;
+    } else {
+      state.subscription = null;
     }
-    try {
-      const res = await fetch(`configs/usque-config.json?t=${stamp}`, { cache: "no-store" });
-      if (res.ok) account = await res.json();
-    } catch { /* 可能未公开 */ }
+    const account = await fetchJson("configs/usque-config.json");
     yaml = subPath() ? await fetchText(subPath()) : "";
     if (!account && !yaml) {
       status("未找到已发布的配置。请运行 Actions（开启 commit）或手动粘贴账号。", true);
@@ -835,8 +868,6 @@
     started = true;
     $("#repoLink").href = REPO_URL;
     $("#actionsLink").href = ACTIONS_URL;
-    const faq = $("#faqSubUrl");
-    if (faq) faq.innerHTML = `Actions 生成的订阅地址由 <code>configs/subscription.json</code> 指定（随机 token 路径），页面会自动读取；需要 Alpha 内核支持 masque。轮换 token 后旧链接立即失效。`;
     if (flag(LS_ADDR)) blankAddresses();
     else fillAddresses();
     bindEvents();
@@ -849,7 +880,6 @@
         state.template = await fetchText("configs/base-template.yaml");
         if (!state.template) throw new Error("模板 configs/base-template.yaml 加载失败");
         state.templateSource = "configs/base-template.yaml";
-        checkVersion();
         loadMeta();
         await loadHealth();
         await loadPublishedConfig();

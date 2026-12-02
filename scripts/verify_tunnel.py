@@ -54,14 +54,7 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
 
 def has_ipv6_egress(probe_host="2606:4700:103::2"):
     """本机是否有 IPv6 出口；没有时无法验证 v6 节点，只能标记跳过。"""
-    sock = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
-    try:
-        sock.connect((probe_host, 443))
-        return True
-    except OSError:
-        return False
-    finally:
-        sock.close()
+    return g.udp_probe(probe_host, 443)
 
 
 def wait_controller(port, timeout):
@@ -125,8 +118,12 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot, 
         json.dump(single_node_config(cfg, node, sni, mixed_port, controller_port, mtu), handle,
                   ensure_ascii=False, indent=2)
     binary = shutil.which(mihomo) or mihomo
-    proc = subprocess.Popen([binary, "-d", tmpdir, "-f", config_path],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        proc = subprocess.Popen([binary, "-d", tmpdir, "-f", config_path],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        result["error"] = "无法启动 mihomo: " + (str(exc)[:80] or type(exc).__name__)
+        return result
     try:
         if not wait_controller(controller_port, timeout):
             result["error"] = "mihomo 启动超时"
@@ -176,7 +173,12 @@ def main():
     if args.limit and args.limit > 0:
         nodes = nodes[:args.limit]
     if not nodes:
-        raise SystemExit("health.json 中没有待验证节点")
+        payload = {"verifiedAt": g.utc_stamp(), "method": "mihomo-alpha-live-request",
+                   "testUrl": args.test_url, "total": 0, "passed": 0, "skipped": 0,
+                   "nodes": [], "note": "health.json 中没有 kept 节点，跳过验证"}
+        g.write_json(args.output, payload)
+        print("没有待验证节点，跳过隧道验证 -> %s" % args.output)
+        return
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
 
     workroot = tempfile.mkdtemp(prefix="warp-verify-")
