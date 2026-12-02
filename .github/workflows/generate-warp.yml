@@ -72,18 +72,8 @@ on:
         type: boolean
         required: false
         default: false
-      keep_known_bad:
-        description: 保留 endpoints.json 中“回包但握手失败”网段（不建议）
-        type: boolean
-        required: false
-        default: false
       rotate_token:
         description: 轮换订阅 token（旧订阅链接立即失效）
-        type: boolean
-        required: false
-        default: false
-      legacy_path:
-        description: 同时发布固定路径 configs/warp-masque.yaml（兼容旧订阅，但任何人都能猜到）
         type: boolean
         required: false
         default: false
@@ -92,10 +82,6 @@ on:
         type: boolean
         required: false
         default: false
-      retention_days:
-        description: artifact 保留天数
-        required: false
-        default: '7'
 
 permissions:
   contents: write
@@ -191,7 +177,6 @@ jobs:
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
           CUSTOM_ENDPOINT: ${{ inputs.custom_endpoint }}
           NO_IPV6: ${{ inputs.no_ipv6 }}
-          KEEP_KNOWN_BAD: ${{ inputs.keep_known_bad }}
           ROTATE_TOKEN: ${{ inputs.rotate_token }}
         run: |
           set -euo pipefail
@@ -199,7 +184,6 @@ jobs:
           [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
-          [ "${KEEP_KNOWN_BAD:-false}" = "true" ] && ARGS+=(--keep-known-bad)
           [ "${ROTATE_TOKEN:-false}" = "true" ] && ARGS+=(--rotate-token)
           if [ -n "${CUSTOM_ENDPOINT:-}" ]; then
             IFS=',' read -ra CUSTOMS <<< "$CUSTOM_ENDPOINT"
@@ -254,13 +238,11 @@ jobs:
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
           CUSTOM_ENDPOINT: ${{ inputs.custom_endpoint }}
           NO_IPV6: ${{ inputs.no_ipv6 }}
-          KEEP_KNOWN_BAD: ${{ inputs.keep_known_bad }}
         run: |
           set -euo pipefail
           ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --verification-file dist/verification.json)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
-          [ "${KEEP_KNOWN_BAD:-false}" = "true" ] && ARGS+=(--keep-known-bad)
           if [ -n "${CUSTOM_ENDPOINT:-}" ]; then
             IFS=',' read -ra CUSTOMS <<< "$CUSTOM_ENDPOINT"
             for endpoint in "${CUSTOMS[@]}"; do
@@ -328,20 +310,14 @@ jobs:
 
       - name: 复制到 configs（供 Pages 发布）
         shell: bash
-        env:
-          LEGACY_PATH: ${{ inputs.legacy_path }}
         run: |
           set -euo pipefail
           mkdir -p configs
           cp config.json configs/usque-config.json
           cp dist/warp-masque-links.txt dist/health.json dist/health-history.json dist/meta.json dist/subscription.json configs/
           cp dist/sub-*.yaml configs/
-          if [ "${LEGACY_PATH:-false}" = "true" ]; then
-            cp dist/warp-masque.yaml configs/warp-masque.yaml
-          else
-            # 关闭固定路径时删掉历史遗留文件，避免旧订阅一直停在旧节点数
-            rm -f configs/warp-masque.yaml
-          fi
+          # 只发布带随机 token 的订阅路径，并清理旧的固定路径文件
+          rm -f configs/warp-masque.yaml
           # 轮换 token 后删除旧路径，避免旧链接继续可用
           if [ -n "${OLD_TOKEN:-}" ] && [ "$OLD_TOKEN" != "$(python3 -c 'import json;print(json.load(open("configs/subscription.json"))["token"])')" ]; then
             rm -f "configs/sub-${OLD_TOKEN}.yaml"
@@ -376,5 +352,5 @@ jobs:
         with:
           name: warp-masque-config
           path: dist/
-          retention-days: ${{ inputs.retention_days || 7 }}
+          retention-days: 7
           if-no-files-found: error

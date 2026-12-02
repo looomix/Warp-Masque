@@ -170,10 +170,23 @@ def tcp_probe(host, port=443, timeout=1.5):
 
 
 def host_has_ipv6(ep, transport="h3"):
-    host = ep["v6"][0]
+    v6 = ep.get("v6") or []
+    if not v6:
+        return False
+    host = v6[0]
     if transport == "h2":
         return tcp_probe(host)
     return udp_probe(host) or (transport == "both" and tcp_probe(host))
+
+
+HOSTNAME_RE = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
+
+
+def valid_sni(value):
+    """SNI 只能是域名，避免把任意文本写进 YAML。"""
+    text = str(value or "").strip().lower()
+    return bool(text) and len(text) <= 253 and bool(HOSTNAME_RE.fullmatch(text))
 
 
 # --------------------------------------------------------- candidate pool ---
@@ -190,14 +203,17 @@ def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
     def make_pool(network, use_h2_pool):
         if network == "h2":
             if use_h2_pool:
-                v4 = list(ep.get("h2_v4") or ep["v4"])
-                v6 = list(ep.get("h2_v6") or ep["v6"])
+                v4 = list(ep.get("h2_v4") or ep.get("v4") or [])
+                v6 = list(ep.get("h2_v6") or ep.get("v6") or [])
             else:
-                v4, v6 = list(ep["v4"]), list(ep["v6"])
+                v4, v6 = list(ep.get("v4") or []), list(ep.get("v6") or [])
             # H2 走 TCP/TLS；端口池与 H3 的 UDP 端口不同，不能复用 ep["ports"]。
             ports = list(ep.get("h2_ports") or FALLBACK["h2_ports"])
         else:
-            v4, v6, ports = list(ep["v4"]), list(ep["v6"]), list(ep["ports"])
+            v4, v6 = list(ep.get("v4") or []), list(ep.get("v6") or [])
+            ports = list(ep.get("ports") or [])
+        if not ports:
+            raise SystemExit("端点池缺少端口: " + str(network))
         servers = v4 + (v6 if include_v6 else [])
         for extra in (custom or []):
             extra = str(extra).strip()
@@ -339,7 +355,7 @@ def probe_all(nodes, timeout, workers=8):
             nodes))
 
 
-def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
+def classify(results, max_latency, has_ipv6, ep):
     """tier: tunnel > quic > tls > quic_only > unreachable。"""
     bad_prefixes = tuple(ep.get("known_bad_segments") or [])
     v6_fail = [r for r in results if r["family"] == "v6" and not r["ok"]]
@@ -350,7 +366,7 @@ def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
         known_bad = bool(bad_prefixes) and result["server"].startswith(bad_prefixes)
         item["knownBad"] = known_bad
         item["verified"] = bool(result["ok"])
-        if known_bad and not keep_known_bad:
+        if known_bad:
             item["kept"] = False
             item["reason"] = "已知回包但隧道握手失败段（endpoints.json）"
             item["tier"] = "quic_only"
@@ -378,8 +394,16 @@ def apply_verification(nodes, verification, max_latency=None):
     """
     if not verification:
         return nodes, 0, 0
-    ok_map = {"%s:%s" % (v.get("server"), v.get("port")): v
-              for v in verification.get("nodes", [])}
+    raw_nodes = verification.get("nodes") if isinstance(verification, dict) else None
+    if not isinstance(raw_nodes, list):
+        raise SystemExit("隧道验证结果缺少 nodes 数组")
+    ok_map = {}
+    for value in raw_nodes:
+        if not isinstance(value, dict):
+            continue
+        server, port = value.get("server"), value.get("port")
+        if server and port is not None:
+            ok_map["%s:%s" % (server, port)] = value
     passed = failed = 0
     for node in nodes:
         hit = ok_map.get("%s:%s" % (node["server"], node["port"]))
@@ -388,8 +412,10 @@ def apply_verification(nodes, verification, max_latency=None):
         if hit.get("skipped") or hit.get("ok") is None:
             node["tunnelVerified"] = None
             continue
-        if hit.get("ok"):
+        if hit.get("ok") is True:
             latency = hit.get("latencyMs", node.get("latencyMs"))
+            if not isinstance(latency, (int, float)):
+                latency = node.get("latencyMs")
             node["tier"] = "tunnel"
             node["verified"] = True
             node["tunnelVerified"] = True
@@ -632,6 +658,10 @@ def build_rules():
 
 def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
                 cc="bbr", test_url=TEST_URL, network="h3"):
+    if not selected:
+        raise SystemExit("没有可发布的节点")
+    if not snis:
+        raise SystemExit("SNI 候选为空")
     names = []
     networks = []
     for item in selected:
@@ -704,7 +734,6 @@ def main():
                         help="MASQUE 拥塞控制算法")
     parser.add_argument("--max-latency", type=int, default=1200)
     parser.add_argument("--timeout", type=float, default=1.6)
-    parser.add_argument("--top", type=int, default=0, help="只保留最快的前 N 个节点")
     parser.add_argument("--count", type=int, default=0,
                         help="节点数量上限（0 = 端点池全部组合，默认 8 入口 × 7 端口 = 56）")
     parser.add_argument("--transport", choices=("h3", "h2", "both"), default="h3",
@@ -715,7 +744,6 @@ def main():
     parser.add_argument("--mtu", type=int, default=1280)
     parser.add_argument("--chain-proxy", default="", help="逗号分隔的 HTTP/SOCKS5 二级代理 URL")
     parser.add_argument("--no-ipv6", action="store_true", help="不生成 IPv6 节点")
-    parser.add_argument("--keep-known-bad", action="store_true", help="保留已知回包但握手失败的网段")
     parser.add_argument("--verification-file", default="", help="verify_tunnel.py 输出")
     parser.add_argument("--sub-token", default="", help="指定订阅 token（留空则读取/生成）")
     parser.add_argument("--rotate-token", action="store_true", help="强制轮换订阅路径")
@@ -727,10 +755,8 @@ def main():
         parser.error("--mtu 应在 1200-1500 之间")
     if args.max_latency <= 0:
         parser.error("--max-latency 必须大于 0")
-    if args.count < 0:
-        parser.error("--count 不能为负数")
-    if args.top < 0:
-        parser.error("--top 不能为负数")
+    if args.count < 0 or args.count > 500:
+        parser.error("--count 应在 0-500 之间")
     if args.sub_token and not re.fullmatch(r"[a-f0-9]{32}", args.sub_token):
         parser.error("--sub-token 必须是 32 位小写十六进制")
 
@@ -741,6 +767,8 @@ def main():
         "ipv4": str(cfg_in["ipv4"]).strip(),
         "ipv6": str(cfg_in.get("ipv6") or "").strip(),
     }
+    if not cfg["privateKey"] or not cfg["publicKey"] or not cfg["ipv4"]:
+        raise SystemExit("config.json 的 private_key / endpoint_pub_key / ipv4 不能为空")
     ep = load_endpoints(args.endpoints)
     template = read_text(args.template)
     if "__PROXIES__" not in template:
@@ -748,16 +776,21 @@ def main():
     include_v6 = bool(cfg["ipv6"]) and not args.no_ipv6
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [SNI] + [
         s for s in ep.get("sni_candidates", []) if s != SNI]
+    snis = [s for s in snis if valid_sni(s)]
+    if not snis:
+        raise SystemExit("SNI 候选为空或格式无效")
     chain = [s.strip() for s in args.chain_proxy.split(",") if s.strip()]
     candidates = build_candidates(ep, args.transport, args.h2_pool,
                                   args.custom_endpoint, include_v6, args.count)
+    if not candidates:
+        raise SystemExit("没有可用节点：请检查 endpoints.json 或 Endpoint 范围")
     outdir = args.outdir
     os.makedirs(outdir, exist_ok=True)
 
     verification = None
     if args.verification_file:
         verification = read_json(args.verification_file)
-        if verification is None:
+        if not isinstance(verification, dict):
             raise SystemExit("无法读取隧道验证结果: " + args.verification_file)
     tunnel = {"enabled": bool(verification)}
     if args.no_probe:
@@ -777,12 +810,13 @@ def main():
             results += [dict(server=s, port=p, family="v6", ok=False, latencyMs=None,
                              method="跳过", tier="unverified", error="Runner 无 IPv6 出口",
                              unroutable=True) for s, p in ((x[0], x[1]) for x in v6_nodes)]
-        nodes, v6_unroutable = classify(results, args.max_latency, has_ipv6, ep,
-                                        args.keep_known_bad)
-        if verification:
-            nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
-                nodes, verification, args.max_latency)
-            tunnel["skipped"] = int(verification.get("skipped") or 0)
+        nodes, v6_unroutable = classify(results, args.max_latency, has_ipv6, ep)
+
+    # 验证结果必须在两种生成模式下都合并；只探测不验证时保持原判定。
+    if verification:
+        nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
+            nodes, verification, args.max_latency)
+        tunnel["skipped"] = int(verification.get("skipped") or 0)
 
     network_by_pair = {(item[0], item[1]): (item[2] if len(item) > 2 else "h3")
                        for item in candidates}
@@ -791,9 +825,9 @@ def main():
 
     kept = [(n["server"], n["port"], n.get("network", "h3"))
             for n in nodes if n["kept"]]
+    if not kept and verification and tunnel.get("failed"):
+        raise SystemExit("没有通过真实隧道验证的节点，拒绝发布")
     selected = kept or candidates
-    if args.top and args.top > 0:
-        selected = selected[:args.top]
     keep_set = {(item[0], item[1]) for item in selected}
     for node in nodes:
         if (node["server"], node["port"]) in keep_set:

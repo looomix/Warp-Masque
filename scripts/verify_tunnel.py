@@ -168,8 +168,12 @@ def main():
 
     if args.timeout <= 0:
         parser.error("--timeout 必须大于 0")
-    if args.workers <= 0:
-        parser.error("--workers 必须大于 0")
+    if not 1 <= args.workers <= 16:
+        parser.error("--workers 应在 1-16 之间")
+    if args.limit < 0:
+        parser.error("--limit 不能为负数")
+    if not 1 <= args.attempts <= 5:
+        parser.error("--attempts 应在 1-5 之间")
     if not 1200 <= args.mtu <= 1500:
         parser.error("--mtu 应在 1200-1500 之间")
 
@@ -189,6 +193,9 @@ def main():
         print("没有待验证节点，跳过隧道验证 -> %s" % args.output)
         return
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
+    snis = [s for s in snis if g.valid_sni(s)]
+    if not snis:
+        parser.error("--sni / --sni-pool 没有有效域名")
 
     workroot = tempfile.mkdtemp(prefix="warp-verify-")
     v6_ok = has_ipv6_egress()

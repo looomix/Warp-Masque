@@ -52,10 +52,10 @@ def test_h2_without_pool_still_uses_tls_ports(ep):
 
 
 def test_probe_h2_uses_tls_only(monkeypatch):
-    def boom(*args, **kwargs):
+    def boom(*args, **_kwargs):
         raise AssertionError("H2 不应发送 QUIC 探测")
     monkeypatch.setattr(g, "probe_quic", boom)
-    monkeypatch.setattr(g, "probe_tls", lambda *args, **kwargs: (12, None))
+    monkeypatch.setattr(g, "probe_tls", lambda *args, **_kwargs: (12, None))
     result = g.probe("1.2.3.4", 2053, 1, network="h2")
     assert result["ok"] is True
     assert result["method"] == "tls"
@@ -314,3 +314,67 @@ def test_verify_h2_network(cfg):
     node = {"server": "162.159.198.3", "port": 2053, "network": "h2"}
     data = vt.single_node_config(cfg, node, "www.cloudflareaccess.com", 18000, 19000, 1280)
     assert data["proxies"][0]["network"] == "h2"
+
+
+def test_no_probe_still_merges_verification(tmp_path, monkeypatch):
+    """probe=false + verify=true 时，第二轮必须真正应用验证结果。"""
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2", "ipv6": "2606:4700:110::1",
+    }), encoding="utf-8")
+    verification = tmp_path / "verification.json"
+    verification.write_text(json.dumps({"nodes": [
+        {"server": "162.159.198.1", "port": 443, "ok": True, "latencyMs": 40},
+    ]}), encoding="utf-8")
+    outdir = tmp_path / "dist"
+    monkeypatch.setattr(sys, "argv", [
+        "generate.py", str(cfg_path), str(outdir),
+        "--no-probe", "--count", "1", "--verification-file", str(verification),
+        "--sub-token", "c" * 32,
+    ])
+    g.main()
+    health = g.read_json(str(outdir / "health.json"), {})
+    assert health["tunnel"]["enabled"] is True
+    assert health["tunnel"]["passed"] == 1
+    assert health["verified"] == 1
+    assert health["nodes"][0]["tier"] == "tunnel"
+
+
+def test_all_tunnel_failures_are_not_published(tmp_path, monkeypatch):
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2", "ipv6": "2606:4700:110::1",
+    }), encoding="utf-8")
+    verification = tmp_path / "verification.json"
+    verification.write_text(json.dumps({"nodes": [
+        {"server": "162.159.198.1", "port": 443, "ok": False, "error": "login failed"},
+    ]}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "generate.py", str(cfg_path), str(tmp_path / "dist"),
+        "--no-probe", "--count", "1", "--verification-file", str(verification),
+    ])
+    with pytest.raises(SystemExit):
+        g.main()
+
+
+def test_host_has_ipv6_empty_pool(ep):
+    empty = dict(ep)
+    empty["v6"] = []
+    assert g.host_has_ipv6(empty) is False
+
+
+def test_invalid_verification_payload(ep):
+    nodes = [{"server": "1.2.3.4", "port": 443, "tier": "quic", "kept": True,
+              "verified": True, "latencyMs": 10}]
+    with pytest.raises(SystemExit):
+        g.apply_verification(nodes, {"nodes": "not-a-list"})
+
+
+def test_invalid_sni_rejected():
+    assert g.valid_sni("www.cloudflareaccess.com")
+    assert not g.valid_sni("bad sni")
+    assert not g.valid_sni("")

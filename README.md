@@ -26,7 +26,7 @@
 | `transport` / `h2_pool` | 默认 h3；可选 h2 或 both（一份订阅同时包含 H3/H2）；H2 扩展池用于更多候选地址 |
 | `sni_pool` / `mtu` / `cc` | SNI 轮换 / MTU / 拥塞控制 |
 | `chain_proxy` | 二级代理，支持 `http(s)://`、`socks5://`，可带用户名密码 |
-| `reuse_config` / `rotate_token` / `no_ipv6` / `keep_known_bad` / `legacy_path` | 复用账号 / 轮换订阅路径 / 不生成 IPv6 / 保留坏段 / 兼容旧固定路径 |
+| `reuse_config` / `rotate_token` / `no_ipv6` | 复用账号 / 轮换订阅路径 / 不生成 IPv6 |
 
 ### H2 与双轨
 
