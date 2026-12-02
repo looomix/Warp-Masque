@@ -1,6 +1,8 @@
 name: Apply prepared patch
 on:
-  workflow_dispatch:
+  push:
+    branches:
+      - feat/h2-both
 permissions:
   contents: write
 jobs:
