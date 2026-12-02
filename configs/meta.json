@@ -1,23 +1,23 @@
 {
-  "generatedAt": "2026-12-02T08:04:23Z",
-  "generatedAtLocal": "2026-12-02 16:04:23",
-  "nodes": 28,
+  "generatedAt": "2026-12-02T08:08:02Z",
+  "generatedAtLocal": "2026-12-02 16:08:02",
+  "nodes": 56,
   "verified": 28,
-  "unverified": 0,
+  "unverified": 28,
   "dropped": 0,
   "probed": true,
-  "subscriptionPath": "configs/sub-fff20a320e667673f433f552a8c83ca0.yaml",
-  "token": "fff20a320e667673f433f552a8c83ca0",
+  "subscriptionPath": "configs/sub-0d5017783a30003d257518838e6c9a13.yaml",
+  "token": "0d5017783a30003d257518838e6c9a13",
   "bestEndpoint": {
     "server": "162.159.198.1",
-    "port": 443,
-    "latencyMs": 888
+    "port": 8443,
+    "latencyMs": 483
   },
   "tunnel": {
     "enabled": true,
     "passed": 28,
     "failed": 0,
-    "skipped": 0
+    "skipped": 28
   },
   "transport": "h3",
   "kernel": "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type",
