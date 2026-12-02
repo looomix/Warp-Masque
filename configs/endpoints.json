@@ -55,5 +55,5 @@
     "https://raw.githubusercontent.com/looomix/Warp-Masque/main/configs/endpoints.json",
     "https://cdn.jsdelivr.net/gh/looomix/Warp-Masque@main/configs/endpoints.json"
   ],
-  "h2_note": "H2 候选样本：来自 warp-mihomo 的 3–254 段做法；未全量验证，请用 verify_tunnel 或 --verify-tunnel 抽样确认后再扩大。"
+  "h2_note": "H2 候选样本：来自 warp-mihomo 的 3–254 段做法；未全量验证，请用工作流的 verify_tunnel 抽样确认后再扩大。"
 }

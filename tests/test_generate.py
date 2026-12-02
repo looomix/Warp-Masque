@@ -44,6 +44,44 @@ def test_h2_pool(ep):
     assert any(n[1] == 2053 for n in nodes)
 
 
+def test_h2_without_pool_still_uses_tls_ports(ep):
+    """H2 走 TCP/TLS，未开扩展池也不能退回 H3 的 UDP 端口。"""
+    nodes = g.build_candidates(ep, transport="h2", h2_pool=False, count=0)
+    assert all(n[1] in ep["h2_ports"] for n in nodes)
+    assert len(nodes) == len(ep["v4"] + ep["v6"]) * len(ep["h2_ports"])
+
+
+def test_probe_h2_uses_tls_only(monkeypatch):
+    def boom(*args, **kwargs):
+        raise AssertionError("H2 不应发送 QUIC 探测")
+    monkeypatch.setattr(g, "probe_quic", boom)
+    monkeypatch.setattr(g, "probe_tls", lambda *args, **kwargs: (12, None))
+    result = g.probe("1.2.3.4", 2053, 1, network="h2")
+    assert result["ok"] is True
+    assert result["method"] == "tls"
+    assert result["tier"] == "tls"
+
+
+def test_h2_only_has_no_masque_links(tmp_path, monkeypatch):
+    """masque:// 无法表达 network: h2，H2-only 不应输出误导性的 H3 链接。"""
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2", "ipv6": "2606:4700:110::1",
+    }), encoding="utf-8")
+    outdir = tmp_path / "dist"
+    monkeypatch.setattr(sys, "argv", [
+        "generate.py", str(cfg_path), str(outdir),
+        "--no-probe", "--transport", "h2", "--count", "1",
+        "--sub-token", "a" * 32,
+    ])
+    g.main()
+    assert (outdir / "warp-masque-links.txt").read_text(encoding="utf-8").strip() == ""
+    health = g.read_json(str(outdir / "health.json"), {})
+    assert health["links"] == 0
+
+
 def test_custom_endpoint(ep):
     nodes = g.build_candidates(ep, custom=["1.2.3.4"], count=0)
     assert ("1.2.3.4", 443) in nodes

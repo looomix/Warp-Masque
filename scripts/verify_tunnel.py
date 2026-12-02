@@ -55,8 +55,8 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
 
 
 def has_ipv6_egress(probe_host="2606:4700:103::2"):
-    """本机是否有 IPv6 出口；没有时无法验证 v6 节点，只能标记跳过。"""
-    return g.udp_probe(probe_host, 443)
+    """本机是否有 IPv6 出口；UDP 或 TCP 任一可达都先尝试验证。"""
+    return g.udp_probe(probe_host, 443) or g.tcp_probe(probe_host, 443)
 
 
 def wait_controller(port, timeout):
@@ -165,6 +165,13 @@ def main():
     parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
     parser.add_argument("--test-url", default=TEST_URL)
     args = parser.parse_args()
+
+    if args.timeout <= 0:
+        parser.error("--timeout 必须大于 0")
+    if args.workers <= 0:
+        parser.error("--workers 必须大于 0")
+    if not 1200 <= args.mtu <= 1500:
+        parser.error("--mtu 应在 1200-1500 之间")
 
     cfg_in = g.load_config(args.config)
     cfg = {"privateKey": str(cfg_in["private_key"]).strip(),
