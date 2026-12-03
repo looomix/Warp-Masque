@@ -72,6 +72,25 @@ def wait_controller(port, timeout):
     return False
 
 
+def default_sni_pool(ep, base):
+    """与 generate.py 的默认顺序一致：默认 SNI 在前，端点池候选依次跟上。
+
+    只拿一个 SNI 去验证、却发布轮换后的三个 SNI，验证结论就不代表发布内容。
+    """
+    candidates = ep.get("sni_candidates") or []
+    return [base] + [s for s in candidates if s != base]
+
+
+def assign_snis(nodes, snis):
+    """按节点在发布列表里的位置取 SNI，和 generate.py 的轮换完全一致。
+
+    不能用「本次待验证队列的下标」：Runner 没有 IPv6 时会跳过 v6 节点，
+    下标前移，验证用的 SNI 就和订阅里发布的对不上。
+    """
+    return {(node["server"], node["port"]): snis[index % len(snis)]
+            for index, node in enumerate(nodes)}
+
+
 def wait_port(port, timeout):
     """等 mixed-port 真正开始 accept：controller 就绪不等于代理端口已监听。"""
     deadline = time.time() + timeout
@@ -221,7 +240,10 @@ def main():
         g.write_json(args.output, payload)
         print("没有待验证节点，跳过隧道验证 -> %s" % args.output)
         return
-    snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
+    if args.sni_pool:
+        snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()]
+    else:
+        snis = default_sni_pool(g.load_endpoints(g.DEFAULT_ENDPOINTS), args.sni)
     snis = [s for s in snis if g.valid_sni(s)]
     if not snis:
         parser.error("--sni / --sni-pool 没有有效域名")
@@ -230,7 +252,8 @@ def main():
     v6_ok = has_ipv6_egress()
     if not v6_ok:
         print("本机没有 IPv6 出口：IPv6 节点标记为跳过（不计失败、不剔除）")
-    pending = [(i, node) for i, node in enumerate(nodes)
+    sni_by_node = assign_snis(nodes, snis)
+    pending = [(i, node, sni_by_node[(node["server"], node["port"])]) for i, node in enumerate(nodes)
                if v6_ok or ":" not in node["server"]]
     skipped = [{"server": node["server"], "port": node["port"], "tier": node.get("tier"),
                 "ok": None, "skipped": True, "latencyMs": None,
@@ -240,7 +263,7 @@ def main():
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             results = list(pool.map(
                 lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
-                                        snis[pair[0] % len(snis)], args.mtu, args.cc,
+                                        pair[2], args.mtu, args.cc,
                                         args.timeout, args.test_url, workroot,
                                         args.attempts),
                 pending,

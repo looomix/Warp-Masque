@@ -554,3 +554,104 @@ def test_verification_carries_colo(ep):
     assert passed == 1
     assert result[0]["colo"] == "SJC"
     assert result[0]["exitIp"] == "104.28.1.1"
+
+
+def test_explicit_empty_list_overrides_fallback(tmp_path):
+    """endpoints.json 里显式的 "v6": [] 表示不发布 IPv6，不能被兜底值填回来。"""
+    path = tmp_path / "ep.json"
+    path.write_text(json.dumps({"v4": ["162.159.198.1"], "v6": [], "ports": [443]}),
+                    encoding="utf-8")
+    ep = g.load_endpoints(str(path))
+    assert ep["v6"] == []
+    assert g.build_candidates(ep, include_v6=True) == [("162.159.198.1", 443)]
+
+
+def test_explicit_empty_ports_is_an_error(tmp_path):
+    path = tmp_path / "ep.json"
+    path.write_text(json.dumps({"v4": ["162.159.198.1"], "ports": []}), encoding="utf-8")
+    with pytest.raises(SystemExit):
+        g.load_endpoints(str(path))
+
+
+def test_health_uses_actual_sni_and_test_url(ep):
+    nodes = [{"server": "162.159.198.1", "port": 443, "family": "v4", "ok": True,
+              "latencyMs": 40, "method": "quic", "tier": "quic", "error": None,
+              "unroutable": False, "verified": True, "kept": True}]
+    health = g.make_health(nodes, nodes, 1, 1200, False, {"enabled": False}, ep,
+                           snis=["a.example.com", "b.example.com"],
+                           test_url="https://example.com/trace")
+    assert health["sni"] == "a.example.com,b.example.com"
+    assert health["testUrl"] == "https://example.com/trace"
+
+
+def test_links_sni_matches_yaml(tmp_path, monkeypatch):
+    """双轨模式下 H2 节点没有链接，H3 链接的 SNI 仍要和 YAML 里同一节点一致。"""
+    import urllib.parse
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2",
+    }), encoding="utf-8")
+    outdir = tmp_path / "dist"
+    monkeypatch.setattr(sys, "argv", [
+        "generate.py", str(cfg_path), str(outdir), "--no-probe", "--count", "12",
+        "--transport", "both", "--h2-pool",
+        "--sni-pool", "a.example.com,b.example.com,c.example.com",
+        "--sub-token", "d" * 32,
+    ])
+    g.main()
+    data = yaml.safe_load((outdir / "warp-masque.yaml").read_text(encoding="utf-8"))
+    proxies = [p for p in data["proxies"] if p["type"] == "masque"]
+    by_name = {p["name"]: p for p in proxies}
+    order = {p["name"]: i for i, p in enumerate(proxies)}
+    snis = ["a.example.com", "b.example.com", "c.example.com"]
+    links = [line for line in
+             (outdir / "warp-masque-links.txt").read_text(encoding="utf-8").splitlines() if line]
+    assert len(links) == sum(1 for p in proxies if p.get("network") != "h2") > 0
+    for link in links:
+        parts = urllib.parse.urlsplit(link)
+        name = urllib.parse.unquote(parts.fragment)
+        query = urllib.parse.parse_qs(parts.query)
+        # 链接里的 SNI 必须等于该节点在完整节点表中的 SNI，而不是 H3 子集里的重编号
+        assert query["sni"][0] == snis[order[name] % len(snis)]
+        assert by_name[name]["sni"] == query["sni"][0]
+
+
+def test_verify_default_sni_pool_matches_generate():
+    import verify_tunnel as vt
+    assert vt.default_sni_pool({"sni_candidates": ["a.example.com", "b.example.com"]},
+                               "a.example.com") == ["a.example.com", "b.example.com"]
+
+
+def test_blank_test_url_falls_back_to_default(tmp_path):
+    """workflow 把留空输入传成 ""，不能让空 url 流进 YAML。"""
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2"}), encoding="utf-8")
+    outdir = tmp_path / "dist"
+    sys.argv = ["generate.py", str(cfg_path), str(outdir), "--no-probe", "--count", "2",
+                "--test-url", "", "--sub-token", "b" * 32]
+    g.main()
+    data = yaml.safe_load((outdir / "warp-masque.yaml").read_text(encoding="utf-8"))
+    urls = [item.get("url") for group in data["proxy-groups"] for item in [group] if group.get("url")]
+    assert urls and all(url == g.TEST_URL for url in urls)
+    health = json.loads((outdir / "health.json").read_text(encoding="utf-8"))
+    assert health["testUrl"] == g.TEST_URL
+
+
+def test_assign_snis_uses_published_order():
+    """Runner 无 IPv6 时验证队列会变短，SNI 仍必须按发布列表的位置取。"""
+    import verify_tunnel as vt
+    snis = ["a.example.com", "b.example.com", "c.example.com"]
+    nodes = [
+        {"server": "2606:4700:103::1", "port": 443},
+        {"server": "2606:4700:103::1", "port": 500},
+        {"server": "162.159.198.1", "port": 443},
+        {"server": "162.159.198.2", "port": 443},
+    ]
+    mapping = vt.assign_snis(nodes, snis)
+    assert mapping[("162.159.198.1", 443)] == snis[2]
+    assert mapping[("162.159.198.2", 443)] == snis[0]

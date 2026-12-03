@@ -183,6 +183,9 @@ export default {
         await env.SUB_KV.put(key, String(count), { expirationTtl: 3600 });
         if (count >= MAX_FAILS) {
           await env.SUB_KV.put(`lock:${ip}`, "1", { expirationTtl: LOCK_TTL / 1000 });
+          // 计数与锁一起清掉，否则 15 分钟解锁后第一次输错就又满 8 次、立刻再锁，
+          // 实际等于永久封禁该 IP。
+          await env.SUB_KV.delete(key);
         }
         return json({ error: "密码错误" }, 401);
       }
@@ -259,7 +262,12 @@ export default {
           }
         }
       }
-      if (!cached) return new Response("Not Found", { status: 404 });
+      // 缓存为空时分两种：还没配回源地址 / 别的请求正在回源。都用 503 表示可重试，
+      // 不要用 404 误导成"订阅不存在"。
+      if (!cached) {
+        if (!config.upstream) return new Response("Upstream not configured", { status: 503 });
+        return new Response("Refreshing", { status: 503, headers: { "retry-after": "5" } });
+      }
       return new Response(cached.text, {
         headers: {
           "content-type": "text/yaml; charset=utf-8",
