@@ -154,22 +154,22 @@ def test_verification_skipped_keeps_node(ep):
 
 
 def test_cc_option(cfg):
-    block = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "cubic")
+    block = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, None, "cubic")
     assert "congestion-controller: cubic" in block
 
 
 def test_network_h2_written(cfg):
-    h3 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "bbr", "h3")
-    h2 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, [], "bbr", "h2")
+    h3 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, None, "bbr", "h3")
+    h2 = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, None, "bbr", "h2")
     assert "network: h2" not in h3
     assert "network: h2" in h2
 
 
 def test_proxy_block_ipv6_quoted(cfg):
-    block = g.proxy_block("n", "2606:4700:103::1", 443, cfg, "sni.example", 1280, [])
+    block = g.proxy_block("n", "2606:4700:103::1", 443, cfg, "sni.example", 1280, None)
     assert "server: \"2606:4700:103::1\"" in block
     assert "dialer-proxy" not in block
-    chained = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, ["socks5://127.0.0.1:1080"])
+    chained = g.proxy_block("n", "1.2.3.4", 443, cfg, "sni.example", 1280, "链式出口")
     assert "dialer-proxy: 链式出口" in chained
 
 
@@ -417,3 +417,104 @@ def test_direct_default_has_no_extra_rules():
     block = g.build_rules()
     assert "DOMAIN-SUFFIX,intranet.example.com" not in block
     assert "IP-CIDR,10.0.0.0/8" not in block
+
+
+def test_front_hop_wires_dialer(cfg):
+    """前置跳只加在非跳板节点上，且跳板组被 dialer-proxy 引用。"""
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    selected = [("162.159.198.1", 443), ("162.159.198.2", 443), ("162.159.199.1", 443)]
+    fronts = g.pick_fronts(selected, 1)
+    text = g.render_yaml(template, selected, cfg, ["www.cloudflareaccess.com"], 1280, [],
+                         True, fronts=fronts)
+    data = yaml.safe_load(text)
+    masque = [p for p in data["proxies"] if p["type"] == "masque"]
+    front = next(p for p in masque if p["name"] == fronts[0])
+    assert "dialer-proxy" not in front
+    assert all(p["dialer-proxy"] == g.FRONT_GROUP for p in masque if p is not front)
+    group = next(x for x in data["proxy-groups"] if x["name"] == g.FRONT_GROUP)
+    assert group["proxies"] == fronts
+    count, _ = v.check(data)
+    assert count == 3
+
+
+def test_front_hop_needs_distinct_entries(cfg):
+    selected = [("162.159.198.1", 443), ("162.159.198.1", 500)]
+    with pytest.raises(SystemExit):
+        g.pick_fronts(selected, 2)
+
+
+def test_front_hop_rejects_chain(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    selected = [("162.159.198.1", 443), ("162.159.198.2", 443)]
+    with pytest.raises(SystemExit):
+        g.render_yaml(template, selected, cfg, ["www.cloudflareaccess.com"], 1280,
+                      ["socks5://127.0.0.1:1080"], True,
+                      fronts=["WARP | 162.159.198.1 | 443"])
+
+
+def test_no_probe_still_drops_known_bad(tmp_path, monkeypatch):
+    """跳过测速时也要剔除已知坏段，避免发布必然连不上的节点。"""
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(json.dumps({
+        "private_key": "PRIVATE",
+        "endpoint_pub_key": "-----BEGIN PUBLIC KEY-----\nPUBLIC\n-----END PUBLIC KEY-----",
+        "ipv4": "172.16.0.2", "ipv6": "2606:4700:110::1",
+    }), encoding="utf-8")
+    outdir = tmp_path / "dist"
+    monkeypatch.setattr(sys, "argv", [
+        "generate.py", str(cfg_path), str(outdir),
+        "--no-probe", "--custom-endpoint", "162.159.194.1", "--count", "0",
+        "--sub-token", "d" * 32,
+    ])
+    g.main()
+    text = (outdir / "warp-masque.yaml").read_text(encoding="utf-8")
+    assert "162.159.194.1" not in text.split("proxies:", 1)[1].split("proxy-groups:", 1)[0]
+    health = g.read_json(str(outdir / "health.json"), {})
+    assert health["published"] < health["total"]
+    history = g.read_json(str(outdir / "health-history.json"), [])
+    fails = history[0]["fails"]
+    assert all(key.startswith("162.159.194.1:") for key in fails), fails
+
+
+def test_history_penalty_demotes(ep):
+    candidates = [("162.159.198.1", 443), ("162.159.198.2", 443)]
+    failures = {"162.159.198.2:443": 3}
+    picked = g.select_candidates(candidates, 1, ep, failures)
+    assert picked == [("162.159.198.1", 443)]
+
+
+def test_history_failures_sum(tmp_path):
+    g.write_json(str(tmp_path / "health-history.json"), [
+        {"fails": {"a:1": 1, "b:2": 1}}, {"fails": {"a:1": 1}},
+    ])
+    history = g.load_history(str(tmp_path))
+    assert g.history_failures(history) == {"a:1": 2, "b:2": 1}
+
+
+def test_validate_rejects_dialer_self_loop(cfg):
+    template = g.read_text(os.path.join(ROOT, "configs", "base-template.yaml"))
+    text = g.render_yaml(template, [("162.159.198.1", 443)], cfg,
+                         ["www.cloudflareaccess.com"], 1280, [], True)
+    data = yaml.safe_load(text)
+    data["proxies"][0]["dialer-proxy"] = "入口 162.159.198.1 最快端口"
+    with pytest.raises(SystemExit):
+        v.check(data)
+
+
+def test_register_normalize():
+    import base64
+    import register as r
+
+    der = base64.b64encode(b"\x30\x81" + b"\x00" * 130).decode()
+    pub = base64.b64encode(b"\x30\x59" + b"A" * 80).decode()
+    config = r.normalize({"success": True, "content": {
+        "private_key": der, "endpoint_pub_key": pub,
+        "ipv4": "172.16.1.2", "ipv6": "2606:4700:110::2"}})
+    assert config["register_source"] == "fallback"
+    assert config["ipv4"] == "172.16.1.2"
+    with pytest.raises(SystemExit):
+        r.normalize({"success": False, "message": "rate limited"})
+    with pytest.raises(SystemExit):
+        r.normalize({"success": True, "content": {
+            "private_key": base64.b64encode(b"\x7f" * 200).decode(),
+            "endpoint_pub_key": pub, "ipv4": "172.16.1.2"}})

@@ -81,6 +81,14 @@ def check(data):
             if dialer not in group_names:
                 fail("节点 %s 的 dialer-proxy 指向不存在的策略组: %s" % (proxy.get("name"), dialer))
             referenced_groups.add(dialer)
+    # 前置跳/链式出口的成员不能再反过来通过同一个组拨号，否则 mihomo 递归建链。
+    group_members = {g.get("name"): set(g.get("proxies") or [])
+                     for g in groups if isinstance(g, dict)}
+    for proxy in proxies:
+        dialer = proxy.get("dialer-proxy")
+        name = proxy.get("name")
+        if dialer and name in group_members.get(dialer, set()):
+            fail("节点 %s 通过自己所在的策略组 %s 拨号，会形成自环" % (name, dialer))
 
     provider_names = set((data.get("rule-providers") or {}).keys())
     used_providers = set()

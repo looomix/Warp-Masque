@@ -29,13 +29,13 @@ import generate as g  # noqa: E402
 TEST_URL = "https://www.gstatic.com/generate_204"
 
 
-def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
+def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu, cc="bbr"):
     proxy = {
         "name": "verify", "type": "masque", "server": node["server"],
         "port": node["port"], "private-key": cfg["privateKey"],
         "public-key": cfg["publicKey"], "ip": cfg["ipv4"],
         "uri": "https://cloudflareaccess.com", "mtu": mtu, "udp": True,
-        "remote-dns-resolve": True, "sni": sni,
+        "remote-dns-resolve": True, "sni": sni, "congestion-controller": cc,
     }
     if cfg.get("ipv6"):
         proxy["ipv6"] = cfg["ipv6"]
@@ -108,7 +108,7 @@ def test_proxy(port, timeout, test_url):
         return False, None, (str(exc)[:100] or type(exc).__name__)
 
 
-def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot, attempts=2):
+def verify_one(index, node, cfg, mihomo, sni, mtu, cc, timeout, test_url, workroot, attempts=2):
     result = {"server": node["server"], "port": node["port"],
               "tier": node.get("tier"), "ok": False, "latencyMs": None, "error": None}
     mixed_port = 18000 + index
@@ -117,7 +117,7 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, timeout, test_url, workroot, 
     os.makedirs(tmpdir, exist_ok=True)
     config_path = os.path.join(tmpdir, "config.yaml")
     with open(config_path, "w", encoding="utf-8") as handle:
-        json.dump(single_node_config(cfg, node, sni, mixed_port, controller_port, mtu), handle,
+        json.dump(single_node_config(cfg, node, sni, mixed_port, controller_port, mtu, cc), handle,
                   ensure_ascii=False, indent=2)
     binary = shutil.which(mihomo) or mihomo
     try:
@@ -161,6 +161,8 @@ def main():
     parser.add_argument("--timeout", type=float, default=8.0)
     parser.add_argument("--attempts", type=int, default=2, help="单节点失败重试次数（默认 2）")
     parser.add_argument("--mtu", type=int, default=1280)
+    parser.add_argument("--cc", choices=("bbr", "cubic", "reno"), default="bbr",
+                        help="拥塞控制算法（要与订阅一致，否则验证的不是同一套参数）")
     parser.add_argument("--sni", default=g.SNI)
     parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
     parser.add_argument("--test-url", default=TEST_URL)
@@ -211,7 +213,7 @@ def main():
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             results = list(pool.map(
                 lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
-                                        snis[pair[0] % len(snis)], args.mtu,
+                                        snis[pair[0] % len(snis)], args.mtu, args.cc,
                                         args.timeout, args.test_url, workroot,
                                         args.attempts),
                 pending,

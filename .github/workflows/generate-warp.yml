@@ -57,6 +57,15 @@ on:
         description: 自定义直连 CIDR（逗号分隔，裸 IP 自动补全长前缀；留空不启用）
         required: false
         default: ''
+      front_hop:
+        description: 前置跳节点数（0 = 关闭；跳板只取 H3 IPv4 入口，H2 节点也会经该跳板）
+        required: false
+        default: '0'
+      fallback_register:
+        description: usque 注册失败（常见 429）时改用浏览器风格端点注册（第三方能看到私钥）
+        type: boolean
+        required: false
+        default: true
       mtu:
         description: MASQUE MTU（稳定 1280 / 速度 1400）
         required: false
@@ -112,7 +121,7 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet pyyaml pytest
           python3 -m pytest tests -q
-          python3 -m py_compile scripts/generate.py scripts/validate.py scripts/verify_tunnel.py
+          python3 -m py_compile scripts/generate.py scripts/validate.py scripts/verify_tunnel.py scripts/register.py
           node --check assets/app.js
           node --check worker/src/index.js
           echo "Python / JS 语法检查通过"
@@ -138,11 +147,22 @@ jobs:
         shell: bash
         env:
           DEVICE_NAME: ${{ inputs.device_name || 'gh-actions' }}
+          FALLBACK_REGISTER: ${{ inputs.fallback_register }}
         run: |
           set -euo pipefail
-          ./usque register -a -n "$DEVICE_NAME"
+          if ./usque register -a -n "$DEVICE_NAME" && [ -s config.json ]; then
+            python3 -c "import json;c=json.load(open('config.json'));c['register_source']='usque';json.dump(c,open('config.json','w'),ensure_ascii=False,indent=2)"
+          else
+            if [ "${FALLBACK_REGISTER:-true}" != "true" ]; then
+              echo "::error::usque 注册失败（常见原因是 Cloudflare 429 限流），且未开启降级注册"
+              exit 1
+            fi
+            echo "::warning::usque 注册失败，改用浏览器风格端点降级注册；该端点会看到本次生成的私钥"
+            rm -f config.json
+            python3 scripts/register.py config.json
+          fi
           test -s config.json
-          python3 -c "import json; c=json.load(open('config.json')); print('ipv4 =', c.get('ipv4'))"
+          python3 -c "import json; c=json.load(open('config.json')); print('注册来源', c.get('register_source'), 'ipv4 =', c.get('ipv4'))"
 
       - name: 复用已有账号配置
         if: ${{ inputs.reuse_config == true }}
@@ -182,6 +202,7 @@ jobs:
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
           DIRECT_DOMAINS: ${{ inputs.direct_domains }}
           DIRECT_CIDRS: ${{ inputs.direct_cidrs }}
+          FRONT_HOP: ${{ inputs.front_hop || '0' }}
           MTU: ${{ inputs.mtu || '1280' }}
           CC: ${{ inputs.cc || 'bbr' }}
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
@@ -190,7 +211,7 @@ jobs:
           ROTATE_TOKEN: ${{ inputs.rotate_token }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS")
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS" --front-hop "${FRONT_HOP:-0}")
           [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
@@ -209,12 +230,13 @@ jobs:
         shell: bash
         env:
           MTU: ${{ inputs.mtu || '1280' }}
+          CC: ${{ inputs.cc || 'bbr' }}
           SNI_POOL: ${{ inputs.sni_pool }}
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
         run: |
           set -euo pipefail
           python3 scripts/verify_tunnel.py config.json dist/health.json dist/verification.json \
-            --mihomo ./mihomo --workers 4 --timeout 8 --mtu "$MTU" --sni-pool "$SNI_POOL" --test-url "$TEST_URL"
+            --mihomo ./mihomo --workers 4 --timeout 8 --mtu "$MTU" --cc "$CC" --sni-pool "$SNI_POOL" --test-url "$TEST_URL"
           python3 - <<'PY'
           import json
           v = json.load(open('dist/verification.json'))
@@ -245,6 +267,7 @@ jobs:
           CHAIN_PROXY: ${{ inputs.chain_proxy }}
           DIRECT_DOMAINS: ${{ inputs.direct_domains }}
           DIRECT_CIDRS: ${{ inputs.direct_cidrs }}
+          FRONT_HOP: ${{ inputs.front_hop || '0' }}
           MTU: ${{ inputs.mtu || '1280' }}
           CC: ${{ inputs.cc || 'bbr' }}
           TEST_URL: ${{ inputs.test_url || 'https://cloudflare.com/cdn-cgi/trace' }}
@@ -252,7 +275,7 @@ jobs:
           NO_IPV6: ${{ inputs.no_ipv6 }}
         run: |
           set -euo pipefail
-          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS" --verification-file dist/verification.json)
+          ARGS=(--max-latency "$MAX_LATENCY" --count "$NODE_COUNT" --transport "$TRANSPORT" --sni-pool "$SNI_POOL" --chain-proxy "$CHAIN_PROXY" --mtu "$MTU" --cc "$CC" --test-url "$TEST_URL" --direct-domains "$DIRECT_DOMAINS" --direct-cidrs "$DIRECT_CIDRS" --front-hop "${FRONT_HOP:-0}" --verification-file dist/verification.json)
           [ "${H2_POOL:-false}" = "true" ] && ARGS+=(--h2-pool)
           [ "${PROBE:-true}" = "false" ] && ARGS+=(--no-probe)
           [ "${NO_IPV6:-false}" = "true" ] && ARGS+=(--no-ipv6)
