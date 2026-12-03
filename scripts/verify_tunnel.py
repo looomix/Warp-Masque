@@ -84,11 +84,28 @@ def wait_port(port, timeout):
     return False
 
 
+def parse_trace(text):
+    """把 cdn-cgi/trace 的 key=value 行解析成字典。
+
+    trace 的值里可能再出现 "="（例如 key=abc=def），只切第一个 "="；
+    colo 是本次请求落地的 Cloudflare 机房，ip 是出口地址，两者都只对
+    「当前这条网络路径」成立，不能当成端点的固定属性。
+    """
+    data = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if sep and key:
+            data[key] = value
+    return data
+
+
 def test_proxy(port, timeout, test_url):
     """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。
 
     若测试地址是 Cloudflare 的 cdn-cgi/trace，则要求响应体出现 warp=on / warp=plus，
-    避免「能回包、但其实没走 WARP 隧道」的假阳性；其它地址按 2xx 判定。
+    避免「能回包、但其实没走 WARP 隧道」的假阳性；同时把 colo / ip / warp 带回，
+    作为「Runner 视角」的诊断信息。其它地址按 2xx 判定，不产出 meta。
     """
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port,
@@ -98,14 +115,21 @@ def test_proxy(port, timeout, test_url):
     try:
         with opener.open(test_url, timeout=timeout) as res:
             if not (200 <= res.status < 400):
-                return False, round((time.perf_counter() - started) * 1000), "HTTP %d" % res.status
+                return False, round((time.perf_counter() - started) * 1000), "HTTP %d" % res.status, {}
             if "cdn-cgi/trace" in test_url:
                 text = (res.read(4096) or b"").decode("utf-8", "replace")
-                if "warp=on" not in text and "warp=plus" not in text:
-                    return False, None, "trace 未显示 warp=on（可能未走隧道）"
-            return True, round((time.perf_counter() - started) * 1000), None
+                trace = parse_trace(text)
+                if trace.get("warp") not in ("on", "plus"):
+                    return False, None, "trace 未显示 warp=on（可能未走隧道）", {}
+                meta = {"warp": trace.get("warp")}
+                if trace.get("colo"):
+                    meta["colo"] = trace["colo"]
+                if trace.get("ip"):
+                    meta["exitIp"] = trace["ip"]
+                return True, round((time.perf_counter() - started) * 1000), None, meta
+            return True, round((time.perf_counter() - started) * 1000), None, {}
     except Exception as exc:
-        return False, None, (str(exc)[:100] or type(exc).__name__)
+        return False, None, (str(exc)[:100] or type(exc).__name__), {}
 
 
 def verify_one(index, node, cfg, mihomo, sni, mtu, cc, timeout, test_url, workroot, attempts=2):
@@ -135,9 +159,12 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, cc, timeout, test_url, workro
             return result
         # 首次请求常常是 QUIC 握手 + DNS 冷启动，超时或连接被拒时重试再判定失败
         for attempt in range(max(1, attempts)):
-            ok, latency, error = test_proxy(mixed_port, timeout, test_url)
+            ok, latency, error, meta = test_proxy(mixed_port, timeout, test_url)
             result.update(ok=ok, latencyMs=latency, error=error)
             if ok:
+                # 只有在 trace 测试下才有 colo/exitIp；它们是 Runner 网络视角，
+                # 只用于排障，不写进订阅。
+                result.update({key: value for key, value in meta.items() if value})
                 break
             if attempt + 1 < attempts:
                 time.sleep(1)

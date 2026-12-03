@@ -431,6 +431,11 @@ def apply_verification(nodes, verification, max_latency=None):
             node["verified"] = True
             node["tunnelVerified"] = True
             node["latencyMs"] = latency
+            # colo/出口 IP 来自 trace，只对 Runner 这条网络路径成立，仅作诊断。
+            if hit.get("colo"):
+                node["colo"] = str(hit["colo"])
+            if hit.get("exitIp"):
+                node["exitIp"] = str(hit["exitIp"])
             # 真实握手通过时覆盖“已知坏段/未测速”等启发式结论
             node["kept"] = max_latency is None or latency is None or latency <= max_latency
             node["reason"] = None if node["kept"] else "隧道验证延迟超阈值"
@@ -476,6 +481,12 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
         hints.append("真实隧道握手验证：通过 %d / 失败 %d%s；tunnel 级节点优先。" %
                      (tunnel.get("passed", 0), tunnel.get("failed", 0),
                       "，跳过 %d（Runner 无对应出口）" % skipped if skipped else ""))
+    # colo 不是端点的固定属性：Cloudflare 任播让同一 IP 在不同网络落到不同机房，
+    # 所以这里只记录「Runner 视角」的分布，供排障与跨机房抽查，不写进订阅。
+    colo_counts = {}
+    for node in nodes:
+        if node.get("colo"):
+            colo_counts[node["colo"]] = colo_counts.get(node["colo"], 0) + 1
     hints.append(KERNEL_HINT)
     hints.append("若订阅导入后全部超时：核对 SNI、系统时间误差 < 60 秒、MTU。")
     return {
@@ -491,7 +502,9 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
             "tls": sum(1 for n in nodes if n.get("tier") == "tls"),
             "quic_only": sum(1 for n in nodes if n.get("tier") == "quic_only"),
         },
-        "tunnel": tunnel, "nodes": nodes, "hints": hints,
+        "tunnel": tunnel, "nodes": nodes,
+        "observedColo": {"source": "runner", "counts": colo_counts},
+        "hints": hints,
     }
 
 
@@ -1023,6 +1036,10 @@ def main():
                               for item in selected)}
     if not kept:
         health["fallback"] = True
+    if health["observedColo"]["counts"]:
+        print("Runner 落地 colo: " + " / ".join(
+            "%s×%d" % item for item in sorted(health["observedColo"]["counts"].items(),
+                                              key=lambda kv: (-kv[1], kv[0]))))
 
     token = args.sub_token or resolve_token(outdir, args.rotate_token,
                                             [os.path.join(ROOT, "configs")])

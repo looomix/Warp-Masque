@@ -518,3 +518,39 @@ def test_register_normalize():
         r.normalize({"success": True, "content": {
             "private_key": base64.b64encode(b"\x7f" * 200).decode(),
             "endpoint_pub_key": pub, "ipv4": "172.16.1.2"}})
+
+
+def test_trace_parse_colo():
+    import verify_tunnel as vt
+    trace = vt.parse_trace("fl=abc\nip=1.2.3.4\ncolo=HKG\nwarp=on\nkey=a=b\n")
+    assert trace["colo"] == "HKG"
+    assert trace["ip"] == "1.2.3.4"
+    assert trace["warp"] == "on"
+    assert trace["key"] == "a=b"
+    assert vt.parse_trace("") == {}
+
+
+def test_health_records_observed_colo(ep):
+    nodes = [{"server": "162.159.198.1", "port": 443, "family": "v4", "ok": True,
+              "latencyMs": 40, "method": "quic", "tier": "tunnel", "error": None,
+              "unroutable": False, "verified": True, "kept": True, "colo": "HKG"},
+             {"server": "162.159.199.1", "port": 443, "family": "v4", "ok": True,
+              "latencyMs": 50, "method": "quic", "tier": "tunnel", "error": None,
+              "unroutable": False, "verified": True, "kept": True, "colo": "HKG"},
+             {"server": "162.159.199.2", "port": 443, "family": "v4", "ok": True,
+              "latencyMs": 60, "method": "quic", "tier": "tunnel", "error": None,
+              "unroutable": False, "verified": True, "kept": True, "colo": "NRT"}]
+    health = g.make_health(nodes, nodes, 3, 1200, False, {"enabled": False}, ep)
+    assert health["observedColo"]["source"] == "runner"
+    assert health["observedColo"]["counts"] == {"HKG": 2, "NRT": 1}
+
+
+def test_verification_carries_colo(ep):
+    nodes = [{"server": "162.159.198.1", "port": 443, "tier": "quic", "kept": True,
+              "verified": True, "latencyMs": 80}]
+    verification = {"nodes": [{"server": "162.159.198.1", "port": 443, "ok": True,
+                               "latencyMs": 70, "colo": "SJC", "exitIp": "104.28.1.1"}]}
+    result, passed, _ = g.apply_verification(nodes, verification)
+    assert passed == 1
+    assert result[0]["colo"] == "SJC"
+    assert result[0]["exitIp"] == "104.28.1.1"
