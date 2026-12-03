@@ -113,6 +113,14 @@
           <div class="check-list" id="checkResult">
             <div class="check-row"><span class="dot"></span><div><b>等待自检</b><p>点击“运行自检”开始检测订阅文件、账号文件、端点测速与本机直连情况。</p></div></div>
           </div>
+          <div class="field">
+            <label>我的落地 colo（浏览器自测）</label>
+            <div class="account-actions">
+              <button type="button" class="btn btn-mini" id="coloCheck">检测当前落地</button>
+              <span class="hint" id="coloResult">尚未检测</span>
+            </div>
+            <p class="hint">colo 由任播决定：同一端点在不同网络会落到不同机房，所以订阅里不能写死。先让浏览器走这套订阅，再点检测，返回的机房就是你的真实落地。</p>
+          </div>
           <div class="table-wrap" id="healthTable"></div>
           <div class="table-wrap" id="healthTrend"></div>
           <div class="hint-block" id="healthHints"></div>

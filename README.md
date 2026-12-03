@@ -57,6 +57,14 @@
 
 两项留空时不产生任何直连规则。
 
+### 落地 colo
+
+`verify_tunnel` 用 trace 做校验时，会顺带解析 `colo` / `ip` / `warp`，写进 `verification.json`；`generate.py` 汇总成 `health.json` 的 `observedColo`（并打印一行 `Runner 落地 colo`）。它只代表 **Runner 这条网络路径**，用于排障和跨机房抽查。
+
+**订阅里为什么不写死 colo**：WARP 端点是任播地址，同一个 IP 在不同网络会落到不同机房——colo 是「端点 × 客户端网络」的属性，不是端点的属性。把 Runner 测到的 colo 写进节点名，对用户就是错的。
+
+**怎么看自己的落地**：让浏览器走这套订阅，打开页面「连通性自检 → 检测当前落地」，或直接访问 `https://cloudflare.com/cdn-cgi/trace` 看 `colo=`。想换落地就换入口组（`162.159.198.x` / `199.x` / H2 池）再测一次，这也是 `warpscout` 一类扫描器在客户端本地做的事。
+
 ## 本地验证
 
 ```bash

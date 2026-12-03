@@ -738,8 +738,12 @@
       return `<tr><td><code>${esc(n.server)}</code></td><td>${esc(n.port)}</td><td><span class="badge ${cls}">${label}</span></td><td>${n.latencyMs != null ? n.latencyMs + " ms" : "—"}</td><td>${esc(n.method || "—")}</td><td>${detail}</td></tr>`;
     }).join("");
     const tiers = health.tiers || {};
+    const coloCounts = (health.observedColo || {}).counts || {};
+    const coloText = Object.keys(coloCounts).length
+      ? " · Runner 落地 " + Object.entries(coloCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(" / ")
+      : "";
     table.innerHTML = `
-      <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms</span></div>
+      <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms${coloText}</span></div>
       <table class="data-table"><thead><tr><th>端点</th><th>端口</th><th>结果</th><th>延迟</th><th>方式</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
     const hintList = (health.hints || []).map((h) => `<li>${esc(h)}</li>`).join("");
     hints.innerHTML = hintList ? `<div class="hint-block-in"><b>排查提示</b><ul>${hintList}</ul></div>` : "";
@@ -814,6 +818,31 @@
     $("#checkMeta").textContent = `上次自检：${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
     if (hints.length) $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>`;
     completeWizard("check");
+  }
+
+  async function checkColo() {
+    const out = $("#coloResult");
+    if (!out) return;
+    out.textContent = "检测中…";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(`${TEST_URL}?t=${Date.now()}`, { cache: "no-store", signal: controller.signal });
+      const text = await res.text();
+      const trace = {};
+      text.split("\n").forEach((line) => {
+        const at = line.indexOf("=");
+        if (at > 0) trace[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+      });
+      if (!trace.colo) throw new Error("trace 未返回 colo");
+      const via = trace.warp === "on" || trace.warp === "plus" ? "已走 WARP" : "未走 WARP（当前是直连出口）";
+      out.textContent = `${via} · 落地 ${trace.colo} · 出口 ${trace.ip || "—"}`;
+      out.title = `colo=${trace.colo} loc=${trace.loc || "—"} warp=${trace.warp || "—"}`;
+    } catch (error) {
+      out.innerHTML = '读取失败（浏览器跨域或网络不可达）。<a href="https://cloudflare.com/cdn-cgi/trace" target="_blank" rel="noopener">新标签打开 trace</a> 手动查看 colo。';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /* ------------------------------------------------------------- 账户库 --- */
@@ -991,6 +1020,7 @@
         }
       }));
     $("#runCheck").addEventListener("click", runCheck);
+    if ($("#coloCheck")) $("#coloCheck").addEventListener("click", checkColo);
     $("#loadDemo").addEventListener("click", () => {
       $("#accountText").value = JSON.stringify({
         private_key: "MHcCAQEEI" + "A".repeat(120),
