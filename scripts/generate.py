@@ -130,8 +130,10 @@ def load_endpoints(path):
         data = {}
     merged = {key: list(value) for key, value in FALLBACK.items()}
     for key, value in data.items():
-        if key in merged and isinstance(value, list) and value:
-            merged[key] = value
+        # 显式给出的空列表是有效配置（例如 "v6": [] 表示不发布 IPv6 端点），
+        # 不能被兜底值悄悄填回来，否则下面的“关键字段为空”校验永远不触发。
+        if key in merged and isinstance(value, list):
+            merged[key] = list(value)
     if not merged.get("v4") and not merged.get("v6"):
         raise SystemExit("端点池为空：%s 缺少 v4 / v6 候选" % path)
     if not merged.get("ports"):
@@ -451,7 +453,7 @@ def apply_verification(nodes, verification, max_latency=None):
 
 
 def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, ep,
-                probed=True):
+                probed=True, snis=None, test_url=None):
     ports = {}
     for result in results:
         item = ports.setdefault(result["port"], {"port": result["port"], "ok": 0, "fail": 0})
@@ -464,7 +466,10 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
         hints.append("本次跳过测速：按入口/端口优先级与最近失败记录排序发布，实际延迟与可用性未知。")
     else:
         if not verified:
-            hints.append("Runner 侧没有任何端点通过探测：可先勾选“跳过测速”发布，再确认 Runner 出口允许 UDP。")
+            if any(n["verified"] for n in nodes):
+                hints.append("全部端点都因超过 %dms 或握手失败被剔除，可按需放宽阈值。" % max_latency)
+            else:
+                hints.append("Runner 侧没有任何端点通过探测：可先勾选“跳过测速”发布，再确认 Runner 出口允许 UDP。")
         if v6_unroutable:
             hints.append("Runner 没有 IPv6 出口：IPv6 端点仍写入订阅，客户端有 IPv6 时才可用。")
         dead = [str(p["port"]) for p in ports.values() if p["ok"] == 0]
@@ -490,7 +495,8 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
     hints.append(KERNEL_HINT)
     hints.append("若订阅导入后全部超时：核对 SNI、系统时间误差 < 60 秒、MTU。")
     return {
-        "checkedAt": utc_stamp(), "sni": SNI, "testUrl": TEST_URL,
+        "checkedAt": utc_stamp(), "sni": ",".join(snis or [SNI]),
+        "testUrl": test_url or TEST_URL,
         "maxLatency": max_latency, "total": len(results),
         "verified": len(verified), "unverified": len(unverified),
         "published": published, "dropped": len(results) - published,
@@ -627,7 +633,8 @@ def build_groups(names, by_server, chain_names, test_url=TEST_URL, front_names=(
     if chain_names:
         top.append((CHAIN_GROUP, chain_names))
     if front_names:
-        # 前置跳只作为其他节点的 dialer-proxy，不进任何选中组，避免用户直接选中它。
+        # 前置跳额外生成一个 url-test 组供其他节点 dialer-proxy 引用；
+        # 跳板节点本身仍出现在 手动切换 / 故障转移 里，可直接选用。
         blocks.append(
             "  - name: %s\n    type: url-test\n    url: %s\n    interval: 300\n"
             "    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n%s"
@@ -910,6 +917,11 @@ def main():
         parser.error("H2 模式没有 H3 入口，不能启用前置跳")
     if args.sub_token and not re.fullmatch(r"[a-f0-9]{32}", args.sub_token):
         parser.error("--sub-token 必须是 32 位小写十六进制")
+    # 空字符串（workflow 里留空的输入就是 ""）不能写进 url-test：YAML 里会成为空 url，
+    # 客户端健康检查直接失效，而 health.json 又会悄悄回退到默认值，两边不一致。
+    args.test_url = (args.test_url or "").strip() or TEST_URL
+    if not re.match(r"^https?://", args.test_url):
+        parser.error("--test-url 必须以 http:// 或 https:// 开头")
 
     cfg_in = load_config(args.config)
     cfg = {
@@ -992,7 +1004,14 @@ def main():
             for n in nodes if n["kept"]]
     if not kept and verification and tunnel.get("failed"):
         raise SystemExit("没有通过真实隧道验证的节点，拒绝发布")
-    selected = kept or candidates
+    if kept:
+        selected = kept
+    else:
+        # 一个都没留下时必须二选一：发空订阅（客户端直接没节点）或回退发全部候选。
+        # 这里选后者保住可用性，但必须在日志和 health.json 里说清楚“这批没被筛选过”。
+        selected = candidates
+        print("警告：所有端点都被筛选剔除，为避免空订阅，本次回退发布全部候选（未按延迟/验证筛选）",
+              file=sys.stderr)
     keep_set = {(item[0], item[1]) for item in selected}
     for node in nodes:
         if (node["server"], node["port"]) in keep_set:
@@ -1010,19 +1029,23 @@ def main():
                             fronts=fronts)
     # masque:// 链接无法表达 network: h2；只导出 H3 链接，避免
     # Shadowrocket 把 H2 终点当 H3 连接而全部超时。
+    # SNI 必须按「在 selected 中的位置」取，和 YAML 里的取值保持一致；
+    # 若按过滤后的链接列表重新编号，同一个节点在 YAML 与链接里会拿到不同 SNI。
     link_items = []
-    for item in selected:
+    for i, item in enumerate(selected):
         server, port = item[0], item[1]
         network = item[2] if len(item) > 2 else "h3"
         if network == "h2":
             continue
-        link_items.append((server, port))
+        link_items.append((server, port, snis[i % len(snis)]))
     links_text = "\n".join(
-        masque_link(node_name(s, p), s, p, cfg, snis[i % len(snis)])
-        for i, (s, p) in enumerate(link_items)
+        masque_link(node_name(s, p), s, p, cfg, sni) for s, p, sni in link_items
     ) + ("\n" if link_items else "")
     health = make_health(results, nodes, len(selected), args.max_latency,
-                         v6_unroutable, tunnel, ep, probed=not args.no_probe)
+                         v6_unroutable, tunnel, ep, probed=not args.no_probe,
+                         snis=snis, test_url=args.test_url)
+    if not kept:
+        health["hints"].insert(0, "所有端点都被筛选剔除，本次回退发布全部候选节点；它们的延迟与可用性未经验证。")
     health["links"] = len(link_items)
     health["frontHop"] = {"enabled": bool(fronts), "fronts": fronts}
     if fronts:
