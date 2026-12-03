@@ -72,6 +72,25 @@ def wait_controller(port, timeout):
     return False
 
 
+def default_sni_pool(ep, base):
+    """与 generate.py 的默认顺序一致：默认 SNI 在前，端点池候选依次跟上。
+
+    只拿一个 SNI 去验证、却发布轮换后的三个 SNI，验证结论就不代表发布内容。
+    """
+    candidates = ep.get("sni_candidates") or []
+    return [base] + [s for s in candidates if s != base]
+
+
+def assign_snis(nodes, snis):
+    """按节点在发布列表里的位置取 SNI，和 generate.py 的轮换完全一致。
+
+    不能用「本次待验证队列的下标」：Runner 没有 IPv6 时会跳过 v6 节点，
+    下标前移，验证用的 SNI 就和订阅里发布的对不上。
+    """
+    return {(node["server"], node["port"]): snis[index % len(snis)]
+            for index, node in enumerate(nodes)}
+
+
 def wait_port(port, timeout):
     """等 mixed-port 真正开始 accept：controller 就绪不等于代理端口已监听。"""
     deadline = time.time() + timeout
@@ -84,11 +103,28 @@ def wait_port(port, timeout):
     return False
 
 
+def parse_trace(text):
+    """把 cdn-cgi/trace 的 key=value 行解析成字典。
+
+    trace 的值里可能再出现 "="（例如 key=abc=def），只切第一个 "="；
+    colo 是本次请求落地的 Cloudflare 机房，ip 是出口地址，两者都只对
+    「当前这条网络路径」成立，不能当成端点的固定属性。
+    """
+    data = {}
+    for line in (text or "").splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), value.strip()
+        if sep and key:
+            data[key] = value
+    return data
+
+
 def test_proxy(port, timeout, test_url):
     """用 urllib 走 mixed-port（HTTP CONNECT）请求测试 URL。
 
     若测试地址是 Cloudflare 的 cdn-cgi/trace，则要求响应体出现 warp=on / warp=plus，
-    避免「能回包、但其实没走 WARP 隧道」的假阳性；其它地址按 2xx 判定。
+    避免「能回包、但其实没走 WARP 隧道」的假阳性；同时把 colo / ip / warp 带回，
+    作为「Runner 视角」的诊断信息。其它地址按 2xx 判定，不产出 meta。
     """
     opener = urllib.request.build_opener(
         urllib.request.ProxyHandler({"http": "http://127.0.0.1:%d" % port,
@@ -98,14 +134,21 @@ def test_proxy(port, timeout, test_url):
     try:
         with opener.open(test_url, timeout=timeout) as res:
             if not (200 <= res.status < 400):
-                return False, round((time.perf_counter() - started) * 1000), "HTTP %d" % res.status
+                return False, round((time.perf_counter() - started) * 1000), "HTTP %d" % res.status, {}
             if "cdn-cgi/trace" in test_url:
                 text = (res.read(4096) or b"").decode("utf-8", "replace")
-                if "warp=on" not in text and "warp=plus" not in text:
-                    return False, None, "trace 未显示 warp=on（可能未走隧道）"
-            return True, round((time.perf_counter() - started) * 1000), None
+                trace = parse_trace(text)
+                if trace.get("warp") not in ("on", "plus"):
+                    return False, None, "trace 未显示 warp=on（可能未走隧道）", {}
+                meta = {"warp": trace.get("warp")}
+                if trace.get("colo"):
+                    meta["colo"] = trace["colo"]
+                if trace.get("ip"):
+                    meta["exitIp"] = trace["ip"]
+                return True, round((time.perf_counter() - started) * 1000), None, meta
+            return True, round((time.perf_counter() - started) * 1000), None, {}
     except Exception as exc:
-        return False, None, (str(exc)[:100] or type(exc).__name__)
+        return False, None, (str(exc)[:100] or type(exc).__name__), {}
 
 
 def verify_one(index, node, cfg, mihomo, sni, mtu, cc, timeout, test_url, workroot, attempts=2):
@@ -135,9 +178,12 @@ def verify_one(index, node, cfg, mihomo, sni, mtu, cc, timeout, test_url, workro
             return result
         # 首次请求常常是 QUIC 握手 + DNS 冷启动，超时或连接被拒时重试再判定失败
         for attempt in range(max(1, attempts)):
-            ok, latency, error = test_proxy(mixed_port, timeout, test_url)
+            ok, latency, error, meta = test_proxy(mixed_port, timeout, test_url)
             result.update(ok=ok, latencyMs=latency, error=error)
             if ok:
+                # 只有在 trace 测试下才有 colo/exitIp；它们是 Runner 网络视角，
+                # 只用于排障，不写进订阅。
+                result.update({key: value for key, value in meta.items() if value})
                 break
             if attempt + 1 < attempts:
                 time.sleep(1)
@@ -194,7 +240,10 @@ def main():
         g.write_json(args.output, payload)
         print("没有待验证节点，跳过隧道验证 -> %s" % args.output)
         return
-    snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
+    if args.sni_pool:
+        snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()]
+    else:
+        snis = default_sni_pool(g.load_endpoints(g.DEFAULT_ENDPOINTS), args.sni)
     snis = [s for s in snis if g.valid_sni(s)]
     if not snis:
         parser.error("--sni / --sni-pool 没有有效域名")
@@ -203,7 +252,8 @@ def main():
     v6_ok = has_ipv6_egress()
     if not v6_ok:
         print("本机没有 IPv6 出口：IPv6 节点标记为跳过（不计失败、不剔除）")
-    pending = [(i, node) for i, node in enumerate(nodes)
+    sni_by_node = assign_snis(nodes, snis)
+    pending = [(i, node, sni_by_node[(node["server"], node["port"])]) for i, node in enumerate(nodes)
                if v6_ok or ":" not in node["server"]]
     skipped = [{"server": node["server"], "port": node["port"], "tier": node.get("tier"),
                 "ok": None, "skipped": True, "latencyMs": None,
@@ -213,7 +263,7 @@ def main():
         with ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
             results = list(pool.map(
                 lambda pair: verify_one(pair[0], pair[1], cfg, args.mihomo,
-                                        snis[pair[0] % len(snis)], args.mtu, args.cc,
+                                        pair[2], args.mtu, args.cc,
                                         args.timeout, args.test_url, workroot,
                                         args.attempts),
                 pending,

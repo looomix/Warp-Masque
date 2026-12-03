@@ -143,15 +143,16 @@
   async function fetchText(path, timeout = 9000, extraTargets = []) {
     const targets = path.includes("://") ? [path, ...extraTargets] : [path, `${RAW_BASE}/${path}`, `${JSD_BASE}/${path}`, ...extraTargets];
     for (const target of targets) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
       try {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), timeout);
         const glue = target.includes("?") ? "&" : "?";
         const res = await fetch(`${target}${glue}t=${Date.now()}`, { cache: "no-store", signal: controller.signal });
-        clearTimeout(timer);
         if (!res.ok) continue;
         return await res.text();
-      } catch { /* 换下一个来源 */ }
+      } catch { /* 换下一个来源 */ } finally {
+        clearTimeout(timer);
+      }
     }
     return null;
   }
@@ -269,10 +270,9 @@
     return totals;
   }
   function selectNodes(list, count) {
-    const bad = state.endpoints.known_bad_segments || [];
+    // 已知坏段已在 nodeList 里剔除，这里只负责排序与限量。
     const fails = historyFailures();
     const rank = ({ server, port }) => [
-      bad.some((prefix) => server.startsWith(prefix)) ? 1 : 0,
       (fails[`${server}:${port}`] || 0) >= 2 ? 1 : 0,
       server.includes(":") ? 1 : 0,
       server.includes(".198.") || server.includes(":103::") ? 0 : 1,
@@ -344,7 +344,11 @@
       list.push(...makePool("h2").filter((n) => !seen.has(`${n.server}|${n.port}`)));
     }
     if (!list.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
-    return selectNodes(list, Number($("#nodeCount").value || 0));
+    // 已知坏段要在限量之前剔除，否则先按数量选完再过滤，会少发节点。
+    const bad = state.endpoints.known_bad_segments || [];
+    const usable = list.filter((n) => !bad.some((prefix) => n.server.startsWith(prefix)));
+    if (!usable.length) throw new Error("没有可用节点：全部命中已知坏段（configs/endpoints.json）");
+    return selectNodes(usable, Number($("#nodeCount").value || 0));
   }
   function healthOf(node) {
     const nodes = state.health && state.health.nodes;
@@ -353,10 +357,7 @@
       && (!n.network || !node.network || n.network === node.network)) || null;
   }
   function orderedNodes() {
-    let list = nodeList();
-    const bad = state.endpoints.known_bad_segments || [];
-    list = list.filter((n) => !bad.some((prefix) => n.server.startsWith(prefix)));
-    if (!list.length) throw new Error("没有可用节点：自定义/已知坏段过滤后为空");
+    const list = nodeList();
     if (!$("#sortByLatency").checked || !state.health || !Array.isArray(state.health.nodes)) return list;
     const tierOrder = { tunnel: 0, quic: 1, tls: 2, unverified: 3, quic_only: 4, tunnel_failed: 5, unreachable: 6 };
     return [...list].filter((n) => {
@@ -574,7 +575,7 @@
   }
   function buildYaml() {
     const a = state.account;
-    if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE private_key 或 endpoint_pub_key，无法生成 Clash YAML。";
+    if (!a || !a.privateKey || !a.publicKey) throw new Error("当前账号缺少 MASQUE private_key 或 endpoint_pub_key，无法生成 Clash YAML");
     const nodes = orderedNodes();
     if (!nodes.length) throw new Error("没有可发布的节点");
     const names = namesOf(nodes);
@@ -615,22 +616,25 @@
   }
   function buildLinks() {
     const a = state.account;
-    if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 masque:// 分享链接。";
+    if (!a || !a.privateKey || !a.publicKey) throw new Error("当前账号缺少 MASQUE 密钥，无法生成 masque:// 分享链接");
     const snis = sniList();
     const network = $("#network").value;
-    let nodes = orderedNodes();
+    const all = orderedNodes();
+    // SNI 按节点在完整列表里的位置取，和 YAML 保持一致；不能按过滤后的 H3 子集重新编号。
+    const indexOf = new Map(all.map((n, i) => [`${n.server}|${n.port}|${n.network || "h3"}`, i]));
+    const nodes = network === "h3" ? all : all.filter((n) => n.network !== "h2");
     // masque:// 没有 network 参数；H2 与双轨模式只导出 H3 链接，避免把 H2 终点当 H3。
-    if (network !== "h3") nodes = nodes.filter((n) => n.network !== "h2");
     if (!nodes.length) return "H2 模式仅提供 Mihomo YAML；masque:// 链接无法表达 network: h2。\n";
     const enc = (v) => encodeURIComponent(String(v)).replace(/%2C/g, ",");
-    return nodes.map((n, i) => {
+    return nodes.map((n) => {
       const name = `WARP | ${n.server} | ${n.port}`;
+      const index = indexOf.get(`${n.server}|${n.port}|${n.network || "h3"}`) ?? 0;
       const params = [
         `publicKey=${enc(pemBody(a.publicKey))}`,
         `privateKey=${enc(a.privateKey)}`,
         `ip=${enc(a.ipv4)}`,
         `dns=${enc("1.1.1.1, 8.8.8.8")}`,
-        "udp=1", "cc=", "flag=CDN", `sni=${enc(snis[i % snis.length])}`,
+        "udp=1", "cc=", "flag=CDN", `sni=${enc(snis[index % snis.length])}`,
       ].join("&");
       const host = n.server.includes(":") ? `[${n.server}]` : n.server;
       return `masque://${host}:${n.port}?${params}#${enc(name)}`;
@@ -644,6 +648,14 @@
     $("#downloadOutput").disabled = !state.outputs[tab];
   }
   function render() {
+    // 没有完整账号（缺 private_key 或 endpoint_pub_key）时不能生成任何有效产物，
+    // 直接保持结果区隐藏；否则会渲染一段说明文字，还被当成可下载的 YAML。
+    if (!state.account) {
+      state.outputs.yaml = "";
+      state.outputs.links = "";
+      $("#result").hidden = true;
+      return;
+    }
     state.outputs.yaml = state.manualOverride || !state.canonicalYaml ? buildYaml() : state.canonicalYaml;
     state.outputs.links = buildLinks();
     $("#result").hidden = false;
@@ -672,6 +684,7 @@
     const ipv4 = account.ipv4 || account.address || "";
     const ipv6 = account.ipv6 || "";
     if (!privateKey) throw new Error("账号缺少 private_key");
+    if (!publicKey) throw new Error("账号缺少 endpoint_pub_key");
     if (!ipv4) throw new Error("账号缺少 ipv4");
     state.account = { privateKey, publicKey, ipv4, ipv6, raw: $("#accountText").value.trim() };
   }
@@ -738,8 +751,12 @@
       return `<tr><td><code>${esc(n.server)}</code></td><td>${esc(n.port)}</td><td><span class="badge ${cls}">${label}</span></td><td>${n.latencyMs != null ? n.latencyMs + " ms" : "—"}</td><td>${esc(n.method || "—")}</td><td>${detail}</td></tr>`;
     }).join("");
     const tiers = health.tiers || {};
+    const coloCounts = (health.observedColo || {}).counts || {};
+    const coloText = Object.keys(coloCounts).length
+      ? " · Runner 落地 " + Object.entries(coloCounts).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}×${v}`).join(" / ")
+      : "";
     table.innerHTML = `
-      <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms</span></div>
+      <div class="table-head"><b>端点探测</b><span>${fmtLocal(health.checkedAt)} · 已验证 ${verified}/${health.total} · 隧道 ${tiers.tunnel || 0} · 仅回包 ${tiers.quic_only || 0} · 剔除 ${health.dropped} · 阈值 ${health.maxLatency}ms${coloText}</span></div>
       <table class="data-table"><thead><tr><th>端点</th><th>端口</th><th>结果</th><th>延迟</th><th>方式</th><th>错误</th></tr></thead><tbody>${rows}</tbody></table>`;
     const hintList = (health.hints || []).map((h) => `<li>${esc(h)}</li>`).join("");
     hints.innerHTML = hintList ? `<div class="hint-block-in"><b>排查提示</b><ul>${hintList}</ul></div>` : "";
@@ -803,9 +820,12 @@
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      await fetch(`${TEST_URL}?t=${Date.now()}`, { mode: "no-cors", cache: "no-store", signal: controller.signal });
-      clearTimeout(timer);
-      rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TEST_URL} 发起请求。`));
+      try {
+        await fetch(`${TEST_URL}?t=${Date.now()}`, { mode: "no-cors", cache: "no-store", signal: controller.signal });
+        rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TEST_URL} 发起请求。`));
+      } finally {
+        clearTimeout(timer);
+      }
     } catch {
       rows.push(checkRow("fail", "本机直连 Cloudflare 失败", "请检查本机网络、DNS 或系统代理。"));
     }
@@ -814,6 +834,31 @@
     $("#checkMeta").textContent = `上次自检：${new Date().toLocaleTimeString("zh-CN", { hour12: false })}`;
     if (hints.length) $("#healthHints").innerHTML = `<div class="hint-block-in"><b>排查提示</b><ul>${hints.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>`;
     completeWizard("check");
+  }
+
+  async function checkColo() {
+    const out = $("#coloResult");
+    if (!out) return;
+    out.textContent = "检测中…";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(`${TEST_URL}?t=${Date.now()}`, { cache: "no-store", signal: controller.signal });
+      const text = await res.text();
+      const trace = {};
+      text.split("\n").forEach((line) => {
+        const at = line.indexOf("=");
+        if (at > 0) trace[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+      });
+      if (!trace.colo) throw new Error("trace 未返回 colo");
+      const via = trace.warp === "on" || trace.warp === "plus" ? "已走 WARP" : "未走 WARP（当前是直连出口）";
+      out.textContent = `${via} · 落地 ${trace.colo} · 出口 ${trace.ip || "—"}`;
+      out.title = `colo=${trace.colo} loc=${trace.loc || "—"} warp=${trace.warp || "—"}`;
+    } catch {
+      out.innerHTML = '读取失败（浏览器跨域或网络不可达）。<a href="https://cloudflare.com/cdn-cgi/trace" target="_blank" rel="noopener">新标签打开 trace</a> 手动查看 colo。';
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /* ------------------------------------------------------------- 账户库 --- */
@@ -835,7 +880,15 @@
   function saveAccount() {
     const raw = $("#accountText").value.trim();
     if (!raw) { toast("请先粘贴账号 JSON"); return; }
-    try { JSON.parse(raw); } catch { toast("账号 JSON 格式错误"); return; }
+    let account;
+    try {
+      const root = JSON.parse(raw);
+      account = root && root.success && root.content ? root.content : root;
+    } catch { toast("账号 JSON 格式错误"); return; }
+    // 存进账户库的东西必须能直接生成订阅，否则下次选中只会得到一条报错。
+    const usable = account && (account.private_key || account.privateKey)
+      && (account.endpoint_pub_key || account.public_key) && (account.ipv4 || account.address);
+    if (!usable) { toast("账号缺少 private_key / endpoint_pub_key / ipv4，未保存"); return; }
     const storedLibrary = readStore(LS_LIBRARY, []);
     const library = Array.isArray(storedLibrary) ? storedLibrary : [];
     const name = ($("#accountName").value || "").trim() || `账号 ${library.length + 1}`;
@@ -909,7 +962,7 @@
       qr.make();
       // 用内联 SVG 而不是 <img src="data:image/gif;...">，避免部分浏览器拦截 GIF data URL
       svg = qr.createSvgTag({ cellSize: 6, margin: 4 });
-    } catch (error) {
+    } catch {
       toast("二维码生成失败，请改用复制订阅地址");
       return;
     }
@@ -991,6 +1044,7 @@
         }
       }));
     $("#runCheck").addEventListener("click", runCheck);
+    if ($("#coloCheck")) $("#coloCheck").addEventListener("click", checkColo);
     $("#loadDemo").addEventListener("click", () => {
       $("#accountText").value = JSON.stringify({
         private_key: "MHcCAQEEI" + "A".repeat(120),
