@@ -28,6 +28,7 @@
   const REPO_URL = `https://github.com/${REPO.owner}/${REPO.repo}`;
   const AUTO_CLEAR_MS = 60_000;
   const KERNEL_HINT = "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha），稳定版会报 unknown proxy type";
+  const FRONT_GROUP = "🧩 前置跳";
   const TEST_URL = "https://cloudflare.com/cdn-cgi/trace";
   const LS_ACCOUNT = "warpgen.hide.account.v1";
   const LS_ADDR = "warpgen.hide.addr.v1";
@@ -255,6 +256,59 @@
     if (mode === "v4") return [...v4];
     return [...v4, ...(wantV6 ? v6 : [])];
   }
+  function historyFailures() {
+    const totals = {};
+    (state.healthHistory || []).slice(0, 5).forEach((entry) => {
+      const fails = entry && entry.fails;
+      if (!fails || typeof fails !== "object") return;
+      Object.keys(fails).forEach((key) => {
+        const count = Number(fails[key]);
+        if (Number.isFinite(count) && count > 0) totals[key] = (totals[key] || 0) + count;
+      });
+    });
+    return totals;
+  }
+  function selectNodes(list, count) {
+    const bad = state.endpoints.known_bad_segments || [];
+    const fails = historyFailures();
+    const rank = ({ server, port }) => [
+      bad.some((prefix) => server.startsWith(prefix)) ? 1 : 0,
+      (fails[`${server}:${port}`] || 0) >= 2 ? 1 : 0,
+      server.includes(":") ? 1 : 0,
+      server.includes(".198.") || server.includes(":103::") ? 0 : 1,
+      Number(port) === 443 ? 0 : [500, 8443, 4500].includes(Number(port)) ? 1 : 2,
+      server, Number(port),
+    ];
+    const compare = (a, b) => {
+      const ra = rank(a), rb = rank(b);
+      for (let i = 0; i < ra.length; i += 1) {
+        if (ra[i] < rb[i]) return -1;
+        if (ra[i] > rb[i]) return 1;
+      }
+      return 0;
+    };
+    const ordered = [...list].sort(compare);
+    if (!count || count <= 0 || count >= ordered.length) return ordered;
+    const buckets = new Map();
+    ordered.forEach((node) => {
+      if (!buckets.has(node.server)) buckets.set(node.server, []);
+      buckets.get(node.server).push(node);
+    });
+    const keys = [...buckets.keys()].sort((a, b) => compare(buckets.get(a)[0], buckets.get(b)[0]));
+    const picked = [];
+    while (picked.length < count) {
+      let added = false;
+      for (const key of keys) {
+        const bucket = buckets.get(key);
+        if (!bucket.length) continue;
+        picked.push(bucket.shift());
+        added = true;
+        if (picked.length >= count) break;
+      }
+      if (!added) break;
+    }
+    return picked;
+  }
   function nodeList() {
     const ep = state.endpoints;
     const wantV6 = $("#ipv6").checked;
@@ -290,24 +344,7 @@
       list.push(...makePool("h2").filter((n) => !seen.has(`${n.server}|${n.port}`)));
     }
     if (!list.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
-    const count = Number($("#nodeCount").value || 0);
-    if (count > 0 && count < list.length) {
-      const bad = ep.known_bad_segments || [];
-      const rank = ({ server, port }) => [
-        bad.some((prefix) => server.startsWith(prefix)) ? 1 : 0,
-        server.includes(":") ? 1 : 0,
-        port === 443 ? 0 : 1,
-        server, port,
-      ];
-      list = list.sort((a, b) => {
-        const ra = rank(a), rb = rank(b);
-        for (let i = 0; i < ra.length - 2; i += 1) {
-          if (ra[i] !== rb[i]) return ra[i] - rb[i];
-        }
-        return 0;
-      }).slice(0, count);
-    }
-    return list;
+    return selectNodes(list, Number($("#nodeCount").value || 0));
   }
   function healthOf(node) {
     const nodes = state.health && state.health.nodes;
@@ -379,15 +416,37 @@
 
   /* --------------------------------------------------------- 配置生成 --- */
 
-  function proxyBlock(name, node, sni, note) {
+  function frontHopCount() {
+    const raw = $("#frontHop") ? Number($("#frontHop").value) : 0;
+    return Number.isInteger(raw) && raw > 0 ? raw : 0;
+  }
+  function pickFronts(nodes) {
+    const want = frontHopCount();
+    if (!want) return [];
+    if ($("#network").value === "h2") throw new Error("H2 模式没有 H3 入口，不能用前置跳");
+    const fronts = [];
+    const seen = new Set();
+    nodes.forEach((node) => {
+      if (fronts.length >= want) return;
+      if ((node.network || "h3") !== "h3" || node.server.includes(":") || seen.has(node.server)) return;
+      seen.add(node.server);
+      fronts.push(`WARP | ${node.server} | ${node.port}`);
+    });
+    if (fronts.length < want) {
+      throw new Error(`前置跳需要 ${want} 个不同的 H3 IPv4 入口，当前只有 ${fronts.length} 个`);
+    }
+    if (nodes.length <= fronts.length) throw new Error("前置跳数量必须小于发布节点数");
+    return fronts;
+  }
+  function proxyBlock(name, node, sni, note, dialer) {
     const a = state.account;
     const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
-    const chainLine = $("#chainProxy").value.trim() ? "\n    dialer-proxy: 链式出口" : "";
+    const dialerLine = dialer ? `\n    dialer-proxy: ${dialer}` : "";
     const networkLine = node.network === "h2" ? "\n    network: h2" : "";
     const mtu = mtuValue();
-    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${q(sni)}${networkLine}${chainLine}`;
+    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${q(sni)}${networkLine}${dialerLine}`;
   }
-  function buildGroups(names, byServer, chainNames) {
+  function buildGroups(names, byServer, chainNames, frontNames) {
     const ind = (values, n = 6) => values.map((v) => `${" ".repeat(n)}- ${v}`).join("\n");
     const blocks = [];
     const entries = [];
@@ -403,6 +462,9 @@
       ["🔄 故障转移", "fallback", names, `\n    url: ${testUrl()}\n    interval: 180\n    lazy: true`],
     ];
     if (chainNames.length) top.push(["链式出口", "select", chainNames, ""]);
+    if (frontNames.length) {
+      blocks.push(`  - name: ${q(FRONT_GROUP)}\n    type: url-test\n    url: ${testUrl()}\n    interval: 300\n    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n${ind(frontNames)}`);
+    }
     const services = [
       ["🤖 AI服务", ["🚀 节点选择", "♻️ 自动选择", "DIRECT"]],
       ["📹 油管视频", ["🚀 节点选择", "♻️ 自动选择", "🔄 故障转移"]],
@@ -414,7 +476,11 @@
       ["🛑 全球拦截", ["REJECT", "DIRECT"]],
       ["🐟 漏网之鱼", ["🚀 节点选择", "🎯 全球直连"]],
     ];
-    [...top, ...services.map(([name, proxies]) => [name, "select", proxies, ""])].forEach(([name, type, proxies, extra]) => {
+    // 关闭分流规则时不再生成服务组，否则它们没有任何规则引用，校验会判为死组。
+    const activeServices = $("#rules").checked
+      ? services
+      : services.filter(([name]) => ["🎯 全球直连", "🐟 漏网之鱼"].includes(name));
+    [...top, ...activeServices.map(([name, proxies]) => [name, "select", proxies, ""])].forEach(([name, type, proxies, extra]) => {
       blocks.push(`  - name: ${q(name)}\n    type: ${type}${extra}\n    proxies:\n${ind(proxies)}`);
     });
     return blocks.join("\n");
@@ -473,7 +539,7 @@
     return `${lines.join("\n")}\n`;
   }
   function buildRules() {
-    if (!$("#rules").checked) return "\nrule-providers: {}\n\nrules:\n  - MATCH,🚀 节点选择\n";
+    if (!$("#rules").checked) return "\nrule-providers: {}\n\nrules:\n  - MATCH,🐟 漏网之鱼\n";
     const directDomainList = directDomains();
     const directCidrList = directCidrs();
     const base = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite";
@@ -514,6 +580,9 @@
     const names = namesOf(nodes);
     const snis = sniList();
     const chains = chainEntries();
+    if (chains.length && frontHopCount()) throw new Error("前置跳与二级代理不能同时启用：每个节点只能有一个 dialer-proxy");
+    const fronts = pickFronts(nodes);
+    const frontSet = new Set(fronts);
     const byServer = {};
     names.forEach((name, i) => {
       const server = nodes[i].server;
@@ -522,7 +591,8 @@
     const blocks = nodes.map((node, i) => {
       const hit = healthOf(node);
       const note = hit && hit.publishedNote ? hit.publishedNote : "未测速";
-      return proxyBlock(names[i], node, snis[i % snis.length], note);
+      const dialer = chains.length ? "链式出口" : (frontSet.has(names[i]) ? "" : fronts.length ? FRONT_GROUP : "");
+      return proxyBlock(names[i], node, snis[i % snis.length], note, dialer);
     });
     chains.forEach((entry) => blocks.push(chainBlock(entry)));
     const proxies = blocks.join("\n\n");
@@ -534,7 +604,7 @@
       .replace("__BIND__", "127.0.0.1")
       .replace(/__IPV6__/g, $("#ipv6").checked && a.ipv6 ? "true" : "false")
       .replace("__PROXIES__", proxies)
-      .replace("__PROXY_GROUPS__", buildGroups(names, byServer, chains.map((entry) => entry.name)))
+      .replace("__PROXY_GROUPS__", buildGroups(names, byServer, chains.map((entry) => entry.name), fronts))
       .replace("__RULES_BLOCK__", buildRules())
       .replace("__CUSTOM_DNS__", buildDnsPolicy());
   }
@@ -587,7 +657,8 @@
     const nodeLabel = mode === "both"
       ? `${nodes.length} 节点（H3 ${counts.h3 || 0} + H2 ${counts.h2 || 0}）`
       : `${nodes.length} 节点`;
-    $("#resultMeta").textContent = `${mode.toUpperCase()} · ${nodeLabel} · ${state.templateSource}`;
+    const hops = frontHopCount();
+    $("#resultMeta").textContent = `${mode.toUpperCase()} · ${nodeLabel}${hops ? ` · 前置跳 ${hops}` : ""} · ${state.templateSource}`;
     showTab(state.tab);
     completeWizard("generate");
   }
@@ -814,7 +885,7 @@
       health: state.health ? { tiers: state.health.tiers, verified: state.health.verified,
         total: state.health.total, dropped: state.health.dropped } : null,
       options: { network: $("#network").value, count: $("#nodeCount").value,
-        h2Pool: $("#h2Pool").checked, mtu: $("#mtu").value,
+        h2Pool: $("#h2Pool").checked, frontHop: frontHopCount(), mtu: $("#mtu").value,
         sniPool: $("#sniPool").value, chainProxy: !!chainList().length },
       note: "此报告不含私钥、账号 JSON 或订阅 token",
     };
@@ -905,11 +976,19 @@
     });
     $$(".tab").forEach((tab) => tab.addEventListener("click", () => showTab(tab.dataset.tab)));
     // 改动选项后，本地输出应以当前选项重新渲染，而不是继续显示已发布的 YAML
-    $$("#network, #endpointMode, #portMode, #nodeCount, #sni, #sniPool, #mtu, #chainProxy, #directDomains, #directCidrs, #customEndpoint, #cc, #testUrl, #ipv6, #h2Pool, #udp, #rules, #sortByLatency")
+    $$("#network, #endpointMode, #portMode, #nodeCount, #frontHop, #sni, #sniPool, #mtu, #chainProxy, #directDomains, #directCidrs, #customEndpoint, #cc, #testUrl, #ipv6, #h2Pool, #udp, #rules, #sortByLatency")
       .forEach((el) => el.addEventListener("change", () => {
         if ($("#result").hidden) return;
-        state.manualOverride = true;
-        render();
+        const previous = state.manualOverride;
+        try {
+          state.manualOverride = true;
+          render();
+        } catch (error) {
+          // 选项组合非法（例如 H2 选了 H3 专属端口）时保留上一份输出并提示，
+          // 不能让异常冒到控制台后只剩一份过期的 YAML。
+          state.manualOverride = previous;
+          toast(error.message || "当前选项组合无法生成配置");
+        }
       }));
     $("#runCheck").addEventListener("click", runCheck);
     $("#loadDemo").addEventListener("click", () => {

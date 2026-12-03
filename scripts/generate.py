@@ -50,6 +50,8 @@ TEST_URL = "https://cloudflare.com/cdn-cgi/trace"
 BEIJING = timezone(timedelta(hours=8))
 QUIC_PROBE_VERSION = b"\x00\x00\x00\x02"
 SNI = "www.cloudflareaccess.com"
+FRONT_GROUP = "🧩 前置跳"
+CHAIN_GROUP = "链式出口"
 KERNEL_HINT = "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha）；稳定版会报 unknown proxy type"
 NO_ROUTE_CODES = {101, 113, 51, 65, 10051, 10065}
 MRS_BASE = "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite"
@@ -197,7 +199,7 @@ def node_name(server, port, network="h3"):
 
 
 def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
-                     include_v6=True, count=0):
+                     include_v6=True, count=0, failures=None):
     if transport not in ("h3", "h2", "both"):
         raise ValueError("未知传输模式: " + transport)
 
@@ -233,41 +235,49 @@ def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
         candidates = h3 + h2
     else:
         candidates = make_pool(transport, h2_pool and transport == "h2")
-    return select_candidates(candidates, count, ep)
+    return select_candidates(candidates, count, ep, failures)
 
 
-def select_candidates(candidates, count, ep):
-    """已知可用入口优先 + 入口轮转分散，不复制组合凑数。"""
-    if not count or count <= 0 or count >= len(candidates):
-        return candidates
+def rank_key(pair, bad_prefixes, failures):
+    """候选排序：坏段最后 > 近期失败最后 > IPv4 优先 > 常用入口/端口优先。"""
+    server, port = pair[0], pair[1]
+    bad = 1 if bad_prefixes and server.startswith(bad_prefixes) else 0
+    failed = 1 if failures.get("%s:%s" % (server, port), 0) >= 2 else 0
+    v6 = 1 if family(server) == "v6" else 0
+    port_rank = 0 if port == 443 else 1 if port in (500, 8443, 4500) else 2
+    preferred = 0 if ".198." in server or ":103::" in server else 1
+    return (bad, failed, v6, preferred, port_rank, server, port)
+
+
+def select_candidates(candidates, count, ep, failures=None):
+    """已知可用入口优先 + 入口轮转分散，不复制组合凑数。
+
+    无论是否限量都返回排好序的结果，保证同一输入每次生成同样的 YAML；
+    count 只决定取前多少个，不会让某一个入口占满名额。
+    """
+    failures = failures or {}
     bad_prefixes = tuple(ep.get("known_bad_segments") or [])
-
-    def rank(pair):
-        server, port = pair[0], pair[1]
-        bad = 1 if server.startswith(bad_prefixes) else 0
-        v6 = 1 if family(server) == "v6" else 0
-        port_rank = 0 if port == 443 else 1 if port in (500, 8443, 4500) else 2
-        preferred = 0 if ".198." in server or ":103::" in server else 1
-        return (bad, v6, preferred, port_rank, server, port)
-
+    rank = lambda pair: rank_key(pair, bad_prefixes, failures)
     ordered = sorted(candidates, key=rank)
+    if not count or count <= 0 or count >= len(ordered):
+        return ordered
     buckets = {}
     for pair in ordered:
         buckets.setdefault(pair[0], []).append(pair)
-    round_robin = []
-    # 入口按各自最优组合的全局排名排序，再逐轮各取一个端口，避免某一入口占满名额
     keys = sorted(buckets, key=lambda key: rank(buckets[key][0]))
-    while len(round_robin) < len(candidates):
+    picked = []
+    while len(picked) < count:
         added = False
         for key in keys:
-            if buckets[key]:
-                round_robin.append(buckets[key].pop(0))
-                added = True
-                if len(round_robin) >= count:
-                    break
+            if not buckets[key]:
+                continue
+            picked.append(buckets[key].pop(0))
+            added = True
+            if len(picked) >= count:
+                break
         if not added:
             break
-    return round_robin[:count]
+    return picked
 
 
 # ---------------------------------------------------------------- probing ---
@@ -446,7 +456,7 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
     slow = [n for n in nodes if n["verified"] and not n["kept"]]
     hints = []
     if not probed:
-        hints.append("本次跳过测速：节点按端点池默认顺序发布，延迟与可用性未知。")
+        hints.append("本次跳过测速：按入口/端口优先级与最近失败记录排序发布，实际延迟与可用性未知。")
     else:
         if not verified:
             hints.append("Runner 侧没有任何端点通过探测：可先勾选“跳过测速”发布，再确认 Runner 出口允许 UDP。")
@@ -487,9 +497,9 @@ def make_health(results, nodes, published, max_latency, v6_unroutable, tunnel, e
 
 # --------------------------------------------------------------- outputs ---
 
-def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr", network="h3"):
+def proxy_block(name, server, port, cfg, sni, mtu, dialer=None, cc="bbr", network="h3"):
     ipv6_line = "\n    ipv6: %s" % cfg["ipv6"] if cfg.get("ipv6") else ""
-    chain_line = "\n    dialer-proxy: 链式出口" if chain_proxy else ""
+    dialer_line = "\n    dialer-proxy: %s" % dialer if dialer else ""
     network_line = "\n    network: h2" if network == "h2" else ""
     return (
         '  # %s\n'
@@ -508,7 +518,7 @@ def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr", networ
         '    dns: [ 1.1.1.1, 8.8.8.8 ]\n'
         '    sni: %s%s%s'
     ) % (name, name, q(server), port, cfg["privateKey"], cfg["publicKey"],
-         cfg["ipv4"], ipv6_line, mtu, cc, q(sni), network_line, chain_line)
+         cfg["ipv4"], ipv6_line, mtu, cc, q(sni), network_line, dialer_line)
 
 
 def masque_link(name, server, port, cfg, sni):
@@ -571,7 +581,7 @@ def chain_block(entry):
     return text
 
 
-def build_groups(names, by_server, chain_names, test_url=TEST_URL):
+def build_groups(names, by_server, chain_names, test_url=TEST_URL, front_names=()):
     """按入口 IP 分层：每个入口选最快端口，自动选择只在入口组之间竞速。"""
     ind = lambda values, n=6: "\n".join(" " * n + "- %s" % value for value in values)
     entry_names = []
@@ -602,7 +612,14 @@ def build_groups(names, by_server, chain_names, test_url=TEST_URL):
         ("🔄 故障转移", names),
     ]
     if chain_names:
-        top.append(("链式出口", chain_names))
+        top.append((CHAIN_GROUP, chain_names))
+    if front_names:
+        # 前置跳只作为其他节点的 dialer-proxy，不进任何选中组，避免用户直接选中它。
+        blocks.append(
+            "  - name: %s\n    type: url-test\n    url: %s\n    interval: 300\n"
+            "    tolerance: 50\n    timeout: 3000\n    lazy: true\n    proxies:\n%s"
+            % (q(FRONT_GROUP), test_url, ind(front_names))
+        )
     for gname, proxies in top + service_groups:
         kind = "url-test" if gname == "♻️ 自动选择" else "fallback" if gname == "🔄 故障转移" else "select"
         extra = ""
@@ -708,9 +725,36 @@ def build_rules(direct_domains=(), direct_cidrs=()):
     return "\nrule-providers:\n%s\n\nrules:\n%s\n" % (providers, "\n".join(rules))
 
 
+def pick_fronts(selected, count):
+    """挑选前置跳节点：只取 H3 IPv4、每个入口一个，返回 node_name 列表。
+
+    前置跳让其他节点先经另一个 WARP 出站再连目标端点，用来绕开入口
+    ip:port 被单独封锁的情况；代价是多一跳握手，延迟略增。
+    """
+    if not count:
+        return []
+    fronts, seen = [], set()
+    for item in selected:
+        server, port = item[0], item[1]
+        net = item[2] if len(item) > 2 else "h3"
+        if net != "h3" or family(server) != "v4" or server in seen:
+            continue
+        seen.add(server)
+        fronts.append(node_name(server, port, "h3"))
+        if len(fronts) >= count:
+            break
+    if len(fronts) < count:
+        raise SystemExit(
+            "前置跳需要 %d 个不同的 H3 IPv4 入口，当前只有 %d 个；请减少前置跳数量或增加节点"
+            % (count, len(fronts)))
+    if len(selected) <= len(fronts):
+        raise SystemExit("前置跳数量必须小于发布节点数，否则没有节点使用前置跳")
+    return fronts
+
+
 def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
                 cc="bbr", test_url=TEST_URL, network="h3",
-                direct_domains=(), direct_cidrs=()):
+                direct_domains=(), direct_cidrs=(), fronts=()):
     if not selected:
         raise SystemExit("没有可发布的节点")
     if not snis:
@@ -726,15 +770,23 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
     for name, item in zip(names, selected):
         by_server.setdefault(item[0], []).append(name)
     chains = build_chain_proxies(chain_urls)
+    if chains and fronts:
+        raise SystemExit("前置跳与二级代理不能同时启用：每个节点只能有一个 dialer-proxy")
     chain_names = [entry["name"] for entry in chains]
-    blocks = [
-        proxy_block(name, item[0], item[1], cfg, snis[i % len(snis)], mtu,
-                    bool(chain_names), cc, networks[i])
-        for i, (name, item) in enumerate(zip(names, selected))
-    ]
+    front_set = set(fronts)
+    blocks = []
+    for i, (name, item) in enumerate(zip(names, selected)):
+        if chains:
+            dialer = CHAIN_GROUP
+        elif fronts and name not in front_set:
+            dialer = FRONT_GROUP
+        else:
+            dialer = None
+        blocks.append(proxy_block(name, item[0], item[1], cfg, snis[i % len(snis)], mtu,
+                                  dialer, cc, networks[i]))
     blocks += [chain_block(entry) for entry in chains]
     proxies = "\n\n".join(blocks)
-    groups = build_groups(names, by_server, chain_names, test_url)
+    groups = build_groups(names, by_server, chain_names, test_url, fronts)
     out = template
     for key, value in (
         ("__TIME__", local_stamp()), ("__BIND__", "127.0.0.1"),
@@ -749,6 +801,28 @@ def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
 
 
 # ------------------------------------------------------------------ token ---
+
+def load_history(outdir, fallbacks=()):
+    """读取上一次发布的探测历史（CI 里 outdir 每次都是空的）。"""
+    for base in (outdir,) + tuple(fallbacks):
+        data = read_json(os.path.join(base, "health-history.json"), None)
+        if isinstance(data, list):
+            return data
+    return []
+
+
+def history_failures(history, runs=5):
+    """汇总最近几次的失败端点，用于把“反复挂”的入口排到后面。"""
+    totals = {}
+    for entry in list(history)[:runs]:
+        fails = entry.get("fails") if isinstance(entry, dict) else None
+        if not isinstance(fails, dict):
+            continue
+        for key, count in fails.items():
+            if isinstance(count, int) and count > 0:
+                totals[key] = totals.get(key, 0) + count
+    return totals
+
 
 def resolve_token(outdir, rotate, fallbacks=()):
     """复用已发布的 token，避免每次运行都换订阅地址。
@@ -802,6 +876,8 @@ def main():
     parser.add_argument("--direct-cidrs", default="",
                         help="逗号分隔的自定义直连 CIDR，裸 IP 自动补全长前缀")
     parser.add_argument("--no-ipv6", action="store_true", help="不生成 IPv6 节点")
+    parser.add_argument("--front-hop", type=int, default=0,
+                        help="前置跳节点数（0 = 关闭；其余节点经该组再连端点）")
     parser.add_argument("--verification-file", default="", help="verify_tunnel.py 输出")
     parser.add_argument("--sub-token", default="", help="指定订阅 token（留空则读取/生成）")
     parser.add_argument("--rotate-token", action="store_true", help="强制轮换订阅路径")
@@ -815,6 +891,10 @@ def main():
         parser.error("--max-latency 必须大于 0")
     if args.count < 0 or args.count > 500:
         parser.error("--count 应在 0-500 之间")
+    if args.front_hop < 0 or args.front_hop > 8:
+        parser.error("--front-hop 应在 0-8 之间")
+    if args.front_hop and args.transport == "h2":
+        parser.error("H2 模式没有 H3 入口，不能启用前置跳")
     if args.sub_token and not re.fullmatch(r"[a-f0-9]{32}", args.sub_token):
         parser.error("--sub-token 必须是 32 位小写十六进制")
 
@@ -840,8 +920,12 @@ def main():
     if not snis:
         raise SystemExit("SNI 候选为空或格式无效")
     chain = [s.strip() for s in args.chain_proxy.split(",") if s.strip()]
+    # 历史失败要在选点之前读，否则限量节点永远按静态顺序挑选。
+    history = load_history(args.outdir, [os.path.join(ROOT, "configs")])
+    failures = history_failures(history)
     candidates = build_candidates(ep, args.transport, args.h2_pool,
-                                  args.custom_endpoint, include_v6, args.count)
+                                  args.custom_endpoint, include_v6, args.count,
+                                  failures)
     if not candidates:
         raise SystemExit("没有可用节点：请检查 endpoints.json 或 Endpoint 范围")
     outdir = args.outdir
@@ -853,11 +937,19 @@ def main():
         if not isinstance(verification, dict):
             raise SystemExit("无法读取隧道验证结果: " + args.verification_file)
     tunnel = {"enabled": bool(verification)}
+    bad_prefixes = tuple(ep.get("known_bad_segments") or [])
     if args.no_probe:
-        nodes = [dict(server=s, port=p, family=family(s), ok=False, latencyMs=None,
-                      method="跳过", tier="unverified", error=None, unroutable=False,
-                      verified=False, kept=True, reason="跳过测速")
-                 for s, p in ((x[0], x[1]) for x in candidates)]
+        # 不测速时仍然剔除已知坏段：这些段 QUIC 回包但 WARP 登录失败，
+        # 发出去只会让客户端多一堆永不可用的节点。
+        nodes = []
+        for server, port in ((x[0], x[1]) for x in candidates):
+            bad = bool(bad_prefixes) and server.startswith(bad_prefixes)
+            nodes.append(dict(
+                server=server, port=port, family=family(server), ok=False,
+                latencyMs=None, method="跳过", tier="quic_only" if bad else "unverified",
+                error=None, unroutable=False, verified=False, knownBad=bad,
+                kept=not bad,
+                reason="已知回包但隧道握手失败段（endpoints.json）" if bad else "跳过测速"))
         results = nodes
         v6_unroutable = False
     else:
@@ -896,11 +988,13 @@ def main():
                       "unverified": "未测速"}.get(node.get("tier"), "已验证")
             node["publishedNote"] = ("%s · %sms" % (prefix, latency)) if latency else prefix
 
+    fronts = pick_fronts(selected, args.front_hop)
     yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6,
                             args.cc, args.test_url,
                             "h3" if args.transport == "both" else args.transport,
                             direct_domains=direct_domains,
-                            direct_cidrs=direct_cidrs)
+                            direct_cidrs=direct_cidrs,
+                            fronts=fronts)
     # masque:// 链接无法表达 network: h2；只导出 H3 链接，避免
     # Shadowrocket 把 H2 终点当 H3 连接而全部超时。
     link_items = []
@@ -917,6 +1011,11 @@ def main():
     health = make_health(results, nodes, len(selected), args.max_latency,
                          v6_unroutable, tunnel, ep, probed=not args.no_probe)
     health["links"] = len(link_items)
+    health["frontHop"] = {"enabled": bool(fronts), "fronts": fronts}
+    if fronts:
+        health["hints"].append(
+            "已启用前置跳：%d 个节点作为跳板，其余节点经「%s」再连端点；"
+            "masque:// 链接仍是直连版本（协议无法表达链式）。" % (len(fronts), FRONT_GROUP))
     health["networks"] = {name: sum(1 for item in selected
                                    if (item[2] if len(item) > 2 else "h3") == name)
                           for name in ("h3", "h2") if any(
@@ -938,12 +1037,16 @@ def main():
         handle.write("\n")
 
     history_path = os.path.join(outdir, "health-history.json")
-    history = read_json(history_path, []) or []
-    if not isinstance(history, list):
-        history = []
+    # 只把“真的连不上”的端点记进历史；单纯延迟超阈值的不算失败，
+    # 否则一次网络抖动会让节点在后续几次生成里被无谓降权。
+    fails = {}
+    for node in nodes:
+        if node.get("kept") or node.get("verified"):
+            continue
+        fails["%s:%s" % (node["server"], node["port"])] = 1
     history.insert(0, {"checkedAt": health["checkedAt"], "total": health["total"],
                        "verified": health["verified"], "published": health["published"],
-                       "tiers": health["tiers"]})
+                       "tiers": health["tiers"], "fails": fails})
     write_json(history_path, history[:30])
     write_json(os.path.join(outdir, "subscription.json"), {
         "token": token, "path": "configs/sub-%s.yaml" % token,
@@ -966,10 +1069,14 @@ def main():
                                      if (item[2] if len(item) > 2 else "h3") == name)
                             for name in ("h3", "h2")},
         "direct": {"domains": direct_domains, "cidrs": direct_cidrs},
+        "frontHop": {"enabled": bool(fronts), "fronts": fronts},
+        "registerVia": str(cfg_in.get("register_source") or "unknown"),
         "testUrl": args.test_url, "cc": args.cc,
     }
     write_json(os.path.join(outdir, "meta.json"), meta)
     print("生成 %d 个 MASQUE 节点 -> %s" % (len(selected), outdir))
+    if fronts:
+        print("前置跳: %d 个（%s）" % (len(fronts), " / ".join(fronts)))
     print("订阅路径: %s" % meta["subscriptionPath"])
     print("输出: warp-masque.yaml / sub-<token>.yaml / warp-masque-links.txt / health.json / health-history.json / meta.json / subscription.json")
 
