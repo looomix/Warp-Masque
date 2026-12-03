@@ -1,6 +1,6 @@
 # 同类项目对比与优化记录
 
-对比时间：2026-12-02。星数取自 GitHub API，仅统计与该仓库直接相关的公开指标。
+对比时间：2026-12-02，2026-12-03 增补 `warp-mihomo` 一节的落地记录。星数取自 GitHub API，仅统计与该仓库直接相关的公开指标。
 
 ## 一、直接同类（WARP / MASQUE 生成与端点）
 
@@ -52,7 +52,12 @@
 | 12 | 密钥失效 / 隧道 0 通过时自动重注册 | masque-plus | ⏸ 自动注册会放大 Cloudflare 风控，保留工作流告警与人工重跑 |
 | 13 | 定期 CIDR 扫描并自动合并端点池 | masque-plus / endpoint | ⏸ 引入外部网络依赖与长时间扫描，收益低于失败成本 |
 | 14 | 增加 sing-box / Xray 输出 | Sub-Store / subconverter | ❌ 官方内核不支持带 WARP 私钥的 MASQUE 出站，输出即误导 |
+| 15 | 前置跳：`--front-hop N` 取 N 个 H3 入口当跳板，其余节点 `dialer-proxy` 指向跳板组 | warp-mihomo 的 front/exit 双跳 | ✅ 生成期可表达，与 `chain_proxy` 互斥，默认关闭 |
+| 16 | 429 时改用浏览器风格端点降级注册，并校验 SEC1 私钥与 IP | warp-mihomo 的 fallback 注册 | ✅ `scripts/register.py`，工作流开关 `fallback_register` |
+| 17 | 用历史探测记录给反复失败的入口降权 | warp-mihomo 的轮换/健康策略 | ✅ `health-history.json` 记录真实失败，最近 5 次累计 ≥2 次降权 |
 
 ## 四、结论
+
+`warp-mihomo` 与本文其余项目形态不同：它是常驻网关（容器内 TUN + 运行期轮换、双跳、drain 不中断），我们是订阅生成器。两者底层都是 WARP MASQUE 注册 + 任播端点，但它的 staged/canary/overlap 依赖进程常驻，静态订阅无法复刻，因此只吸收了三条与生成期相关的做法（见上表 15–17）。
 
 直接同类的共同短板是“能生成、但难以证明可用”。本项目的差异点是把 **QUIC 探测、`warp=on` 真实握手、发布前完整性校验**串成一条链；本轮优化集中在“少依赖、可验证、无死代码”，没有扩展新的客户端格式。

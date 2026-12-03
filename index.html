@@ -68,6 +68,7 @@
             <div class="field"><label>Endpoint 范围</label><select id="endpointMode"><option value="all">全部（v4 + v6）</option><option value="v4">仅 IPv4</option><option value="v6">仅 IPv6</option></select></div>
             <div class="field"><label>MASQUE 端口</label><select id="portMode"><option value="all">全部（7 个端口）</option><option>443</option><option>500</option><option>1701</option><option>4500</option><option>4443</option><option>8443</option><option>8095</option></select></div>
             <div class="field"><label for="nodeCount">节点数量（0 = 全部）</label><input id="nodeCount" type="number" min="0" max="500" value="0" /></div>
+            <div class="field"><label for="frontHop">前置跳（0 = 关闭）</label><select id="frontHop"><option value="0">关闭</option><option value="1">1 个跳板</option><option value="2">2 个跳板</option><option value="3">3 个跳板</option></select></div>
             <div class="field"><label for="sni">默认 SNI</label><input id="sni" type="text" value="www.cloudflareaccess.com" /></div>
             <div class="field"><label for="sniPool">SNI 候选池（逗号分隔，按节点轮换）</label><input id="sniPool" type="text" placeholder="speed.cloudflare.com,zt-masque.cloudflareclient.com" /></div>
             <div class="field"><label for="mtu">MTU（稳定 1280 / 速度 1400）</label><input id="mtu" type="number" min="1200" max="1500" value="1280" /></div>

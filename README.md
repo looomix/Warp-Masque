@@ -25,9 +25,13 @@
 | `probe` / `verify_tunnel` | 延迟探测 / mihomo Alpha 真实握手（要求 trace 返回 `warp=on`，能剔除假节点） |
 | `transport` / `h2_pool` | 默认 h3；可选 h2 或 both（一份订阅同时包含 H3/H2）；H2 扩展池用于更多候选地址 |
 | `sni_pool` / `mtu` / `cc` | SNI 轮换 / MTU / 拥塞控制 |
-| `chain_proxy` | 二级代理，支持 `http(s)://`、`socks5://`，可带用户名密码 |
+| `chain_proxy` | 二级代理，支持 `http(s)://`、`socks5://`，可带用户名密码；与 `front_hop` 互斥 |
+| `front_hop` | 前置跳节点数（0 = 关闭，最多 8）：取前 N 个不同 H3 IPv4 入口当跳板，其余节点先经跳板再连端点 |
 | `direct_domains` / `direct_cidrs` | 自定义直连域名 / CIDR，规则排在代理规则前，并给域名配置国内 DNS |
+| `fallback_register` | usque 注册失败（常见 429）时改用浏览器风格端点降级注册，默认开；该端点会看到私钥 |
 | `reuse_config` / `rotate_token` / `no_ipv6` | 复用账号 / 轮换订阅路径 / 不生成 IPv6 |
+
+节点排序恒定：已知坏段最后 → 最近 5 次记录里失败 ≥2 次的入口靠后 → IPv4 优先 → `162.159.198.x` / `::103` 优先 → 443 / 500 / 8443 / 4500 优先。`node_count` 只是在排好序的候选里跨入口轮转取前 N 个，所以同一输入每次生成的结果一致。
 
 ### H2 与双轨
 
@@ -35,11 +39,23 @@
 
 `transport=both` 会在一份 YAML 里同时生成 H3 与 H2 节点：H3 继续使用 `WARP | ...` 命名，H2 使用 `WARP H2 | ...` 和 `network: h2`。`masque://` 无法表达 `network: h2`，所以 both 模式只导出 H3 链接，H2-only 模式不输出链接；H2 仅通过 Mihomo YAML 提供。
 
+### 前置跳
+
+`front_hop=2` 时取排在最前的 2 个不同 H3 IPv4 入口作为跳板，生成一个 `🧩 前置跳` url-test 组，其余每个节点（含 H2 节点）加 `dialer-proxy: 🧩 前置跳`——目标端点的 QUIC 握手先经另一个 WARP 出口发出，用来绕开入口 `ip:port` 被单独阻断的情况。跳板自己不加 `dialer-proxy`，避免自环。
+
+代价与限制：多一跳握手，延迟略增；跳板全挂时其余节点一起不可用；`masque://` 协议无法表达链式，所以链接文件仍是直连版本。`front_hop` 与 `chain_proxy` 不能同时开（每个节点只能有一个 `dialer-proxy`），H2-only 模式没有 H3 入口，也不支持前置跳。
+
+### 降级注册
+
+`usque register` 走官方 API，被 Cloudflare 限流（429）时会失败。工作流默认在失败后调用 `scripts/register.py` 请求浏览器风格注册端点，把返回的 `private_key` / `endpoint_pub_key` / `ipv4` / `ipv6` 规范化成同一份 `config.json`，后续流程完全一致；`meta.json` 的 `registerVia` 记录实际来源。
+
+该端点是第三方服务，会看到本次生成的私钥。不信任就设 `fallback_register=false`，让注册失败直接报错。
+
 ### 自定义直连
 
 `direct_domains` 支持 `nas.local`、`*.intranet.example.com`；`direct_cidrs` 支持 `10.0.0.0/8`、`192.168.1.1`（自动补 `/32`）和 `fd00::/8`。规则会插在 AI/分流规则之前，命中后走 `🎯 全球直连`；域名同时写入 `nameserver-policy`，避免解析被代理 DNS 带偏。
 
-只影响订阅生成，不会改变默认输出：两项留空时 YAML 与旧版一致。
+两项留空时不产生任何直连规则。
 
 ## 本地验证
 
@@ -66,6 +82,7 @@ assets/                     页面脚本、样式、本地二维码库
 configs/endpoints.json      端点池唯一数据源
 configs/base-template.yaml  YAML 共享模板
 scripts/generate.py         探测 + 生成订阅 / 链接 / 报告 / token
+scripts/register.py         429 时的降级注册（浏览器风格端点）
 scripts/validate.py         结构与引用完整性校验
 scripts/verify_tunnel.py    真实隧道握手验证
 worker/                     可选订阅保护 Worker（KV + 签名 token + 密码）
