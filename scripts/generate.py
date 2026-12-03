@@ -38,7 +38,8 @@ FALLBACK = {
     "v4": ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"],
     "v6": ["2606:4700:103::1", "2606:4700:103::2", "2606:4700:104::1", "2606:4700:104::2"],
     "ports": [443, 500, 1701, 4500, 4443, 8443, 8095],
-    "h2_v4": [], "h2_v6": [], "h2_ports": [443, 8443, 2053, 2096, 2087, 2083],
+    "h2_v4": ["162.159.198.3", "162.159.198.90", "162.159.198.171", "162.159.198.254"],
+    "h2_v6": [], "h2_ports": [443, 8443, 2053, 2096, 2087, 2083],
     "known_bad_segments": ["162.159.194", "162.159.196", "162.159.197", "162.159.204",
                            "2606:4700:102", "2606:4700:105"],
     "sni_candidates": ["www.cloudflareaccess.com", "speed.cloudflare.com",
@@ -159,26 +160,78 @@ def udp_probe(host, port=443, timeout=1.0):
         sock.close()
 
 
-def host_has_ipv6(ep):
-    return udp_probe(ep["v6"][0], 443)
+def tcp_probe(host, port=443, timeout=1.5):
+    """TCP 出口探测，用于 H2（TLS）和 IPv6 双轨判断。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def host_has_ipv6(ep, transport="h3"):
+    v6 = ep.get("v6") or []
+    if not v6:
+        return False
+    host = v6[0]
+    if transport == "h2":
+        return tcp_probe(host)
+    return udp_probe(host) or (transport == "both" and tcp_probe(host))
+
+
+HOSTNAME_RE = re.compile(
+    r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
+
+
+def valid_sni(value):
+    """SNI 只能是域名，避免把任意文本写进 YAML。"""
+    text = str(value or "").strip().lower()
+    return bool(text) and len(text) <= 253 and bool(HOSTNAME_RE.fullmatch(text))
 
 
 # --------------------------------------------------------- candidate pool ---
 
+def node_name(server, port, network="h3"):
+    return ("WARP H2 | %s | %d" if network == "h2" else "WARP | %s | %d") % (server, port)
+
+
 def build_candidates(ep, transport="h3", h2_pool=False, custom=None,
                      include_v6=True, count=0):
-    if transport == "h2" and h2_pool:
-        v4 = list(ep.get("h2_v4") or ep["v4"])
-        v6 = list(ep.get("h2_v6") or ep["v6"])
-        ports = list(ep.get("h2_ports") or FALLBACK["h2_ports"])
+    if transport not in ("h3", "h2", "both"):
+        raise ValueError("未知传输模式: " + transport)
+
+    def make_pool(network, use_h2_pool):
+        if network == "h2":
+            if use_h2_pool:
+                v4 = list(ep.get("h2_v4") or ep.get("v4") or [])
+                v6 = list(ep.get("h2_v6") or ep.get("v6") or [])
+            else:
+                v4, v6 = list(ep.get("v4") or []), list(ep.get("v6") or [])
+            # H2 走 TCP/TLS；端口池与 H3 的 UDP 端口不同，不能复用 ep["ports"]。
+            ports = list(ep.get("h2_ports") or FALLBACK["h2_ports"])
+        else:
+            v4, v6 = list(ep.get("v4") or []), list(ep.get("v6") or [])
+            ports = list(ep.get("ports") or [])
+        if not ports:
+            raise SystemExit("端点池缺少端口: " + str(network))
+        servers = v4 + (v6 if include_v6 else [])
+        for extra in (custom or []):
+            extra = str(extra).strip()
+            if extra and extra not in servers:
+                servers.append(extra)
+        if network == "h2":
+            return [(s, p, "h2") for s in servers for p in ports]
+        return [(s, p) for s in servers for p in ports]
+
+    if transport == "both":
+        h3 = make_pool("h3", False)
+        h2 = make_pool("h2", h2_pool)
+        # 同一 server:port 已经由 H3 占用时不再生成 H2 节点，避免同名/同终点歧义。
+        seen = {(s, p) for s, p in h3}
+        h2 = [item for item in h2 if (item[0], item[1]) not in seen]
+        candidates = h3 + h2
     else:
-        v4, v6, ports = list(ep["v4"]), list(ep["v6"]), list(ep["ports"])
-    servers = list(v4) + (list(v6) if include_v6 else [])
-    for extra in (custom or []):
-        extra = str(extra).strip()
-        if extra and extra not in servers:
-            servers.append(extra)
-    candidates = [(s, p) for s in servers for p in ports]
+        candidates = make_pool(transport, h2_pool and transport == "h2")
     return select_candidates(candidates, count, ep)
 
 
@@ -189,7 +242,7 @@ def select_candidates(candidates, count, ep):
     bad_prefixes = tuple(ep.get("known_bad_segments") or [])
 
     def rank(pair):
-        server, port = pair
+        server, port = pair[0], pair[1]
         bad = 1 if server.startswith(bad_prefixes) else 0
         v6 = 1 if family(server) == "v6" else 0
         port_rank = 0 if port == 443 else 1 if port in (500, 8443, 4500) else 2
@@ -266,8 +319,18 @@ def probe_tls(server, port, timeout, sni):
                 pass
 
 
-def probe(server, port, timeout, sni=SNI):
+def probe(server, port, timeout, sni=SNI, network="h3"):
     base = {"server": server, "port": port, "family": family(server)}
+    if network == "h2":
+        # H2 是 TCP/TLS 传输，不能拿 QUIC 版本协商去判断，否则 2053 等
+        # 只开 TLS 的端口会在测速阶段被全部误杀。
+        latency, error = probe_tls(server, port, timeout, sni)
+        if latency is not None:
+            return dict(base, ok=True, latencyMs=latency, method="tls",
+                        tier="tls", error=None, unroutable=False)
+        return dict(base, ok=False, latencyMs=None, method="tls",
+                    tier="unreachable", error=error,
+                    unroutable=error == "unroutable")
     latency, error = probe_quic(server, port, timeout)
     if latency is not None:
         return dict(base, ok=True, latencyMs=latency, method="quic",
@@ -286,10 +349,13 @@ def probe(server, port, timeout, sni=SNI):
 
 def probe_all(nodes, timeout, workers=8):
     with ThreadPoolExecutor(max_workers=max(1, min(workers, len(nodes)))) as pool:
-        return list(pool.map(lambda n: probe(n[0], n[1], timeout), nodes))
+        return list(pool.map(
+            lambda n: probe(n[0], n[1], timeout,
+                            network=n[2] if len(n) > 2 else "h3"),
+            nodes))
 
 
-def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
+def classify(results, max_latency, has_ipv6, ep):
     """tier: tunnel > quic > tls > quic_only > unreachable。"""
     bad_prefixes = tuple(ep.get("known_bad_segments") or [])
     v6_fail = [r for r in results if r["family"] == "v6" and not r["ok"]]
@@ -300,7 +366,7 @@ def classify(results, max_latency, has_ipv6, ep, keep_known_bad=False):
         known_bad = bool(bad_prefixes) and result["server"].startswith(bad_prefixes)
         item["knownBad"] = known_bad
         item["verified"] = bool(result["ok"])
-        if known_bad and not keep_known_bad:
+        if known_bad:
             item["kept"] = False
             item["reason"] = "已知回包但隧道握手失败段（endpoints.json）"
             item["tier"] = "quic_only"
@@ -328,8 +394,16 @@ def apply_verification(nodes, verification, max_latency=None):
     """
     if not verification:
         return nodes, 0, 0
-    ok_map = {"%s:%s" % (v.get("server"), v.get("port")): v
-              for v in verification.get("nodes", [])}
+    raw_nodes = verification.get("nodes") if isinstance(verification, dict) else None
+    if not isinstance(raw_nodes, list):
+        raise SystemExit("隧道验证结果缺少 nodes 数组")
+    ok_map = {}
+    for value in raw_nodes:
+        if not isinstance(value, dict):
+            continue
+        server, port = value.get("server"), value.get("port")
+        if server and port is not None:
+            ok_map["%s:%s" % (server, port)] = value
     passed = failed = 0
     for node in nodes:
         hit = ok_map.get("%s:%s" % (node["server"], node["port"]))
@@ -338,8 +412,10 @@ def apply_verification(nodes, verification, max_latency=None):
         if hit.get("skipped") or hit.get("ok") is None:
             node["tunnelVerified"] = None
             continue
-        if hit.get("ok"):
+        if hit.get("ok") is True:
             latency = hit.get("latencyMs", node.get("latencyMs"))
+            if not isinstance(latency, (int, float)):
+                latency = node.get("latencyMs")
             node["tier"] = "tunnel"
             node["verified"] = True
             node["tunnelVerified"] = True
@@ -431,7 +507,7 @@ def proxy_block(name, server, port, cfg, sni, mtu, chain_proxy, cc="bbr", networ
         '    dns: [ 1.1.1.1, 8.8.8.8 ]\n'
         '    sni: %s%s%s'
     ) % (name, name, q(server), port, cfg["privateKey"], cfg["publicKey"],
-         cfg["ipv4"], ipv6_line, mtu, cc, sni, network_line, chain_line)
+         cfg["ipv4"], ipv6_line, mtu, cc, q(sni), network_line, chain_line)
 
 
 def masque_link(name, server, port, cfg, sni):
@@ -582,16 +658,26 @@ def build_rules():
 
 def render_yaml(template, selected, cfg, snis, mtu, chain_urls, ipv6,
                 cc="bbr", test_url=TEST_URL, network="h3"):
-    names = ["WARP | %s | %d" % (s, p) for s, p in selected]
+    if not selected:
+        raise SystemExit("没有可发布的节点")
+    if not snis:
+        raise SystemExit("SNI 候选为空")
+    names = []
+    networks = []
+    for item in selected:
+        server, port = item[0], item[1]
+        net = item[2] if len(item) > 2 else network
+        names.append(node_name(server, port, net))
+        networks.append(net)
     by_server = {}
-    for name, (server, port) in zip(names, selected):
-        by_server.setdefault(server, []).append(name)
+    for name, item in zip(names, selected):
+        by_server.setdefault(item[0], []).append(name)
     chains = build_chain_proxies(chain_urls)
     chain_names = [entry["name"] for entry in chains]
     blocks = [
-        proxy_block(name, server, port, cfg, snis[i % len(snis)], mtu,
-                    bool(chain_names), cc, network)
-        for i, (name, (server, port)) in enumerate(zip(names, selected))
+        proxy_block(name, item[0], item[1], cfg, snis[i % len(snis)], mtu,
+                    bool(chain_names), cc, networks[i])
+        for i, (name, item) in enumerate(zip(names, selected))
     ]
     blocks += [chain_block(entry) for entry in chains]
     proxies = "\n\n".join(blocks)
@@ -648,21 +734,31 @@ def main():
                         help="MASQUE 拥塞控制算法")
     parser.add_argument("--max-latency", type=int, default=1200)
     parser.add_argument("--timeout", type=float, default=1.6)
-    parser.add_argument("--top", type=int, default=0, help="只保留最快的前 N 个节点")
     parser.add_argument("--count", type=int, default=0,
                         help="节点数量上限（0 = 端点池全部组合，默认 8 入口 × 7 端口 = 56）")
-    parser.add_argument("--transport", choices=("h3", "h2"), default="h3")
-    parser.add_argument("--h2-pool", action="store_true", help="H2 模式使用扩展地址池")
+    parser.add_argument("--transport", choices=("h3", "h2", "both"), default="h3",
+                        help="h3、h2，或 both（一份订阅同时包含 H3 与 H2）")
+    parser.add_argument("--h2-pool", action="store_true", help="H2 使用扩展地址池")
     parser.add_argument("--custom-endpoint", action="append", default=[], help="附加 Endpoint，可重复")
     parser.add_argument("--sni-pool", default="", help="逗号分隔的 SNI 候选，按节点轮换")
     parser.add_argument("--mtu", type=int, default=1280)
     parser.add_argument("--chain-proxy", default="", help="逗号分隔的 HTTP/SOCKS5 二级代理 URL")
     parser.add_argument("--no-ipv6", action="store_true", help="不生成 IPv6 节点")
-    parser.add_argument("--keep-known-bad", action="store_true", help="保留已知回包但握手失败的网段")
     parser.add_argument("--verification-file", default="", help="verify_tunnel.py 输出")
     parser.add_argument("--sub-token", default="", help="指定订阅 token（留空则读取/生成）")
     parser.add_argument("--rotate-token", action="store_true", help="强制轮换订阅路径")
     args = parser.parse_args()
+
+    if args.timeout <= 0:
+        parser.error("--timeout 必须大于 0")
+    if not 1200 <= args.mtu <= 1500:
+        parser.error("--mtu 应在 1200-1500 之间")
+    if args.max_latency <= 0:
+        parser.error("--max-latency 必须大于 0")
+    if args.count < 0 or args.count > 500:
+        parser.error("--count 应在 0-500 之间")
+    if args.sub_token and not re.fullmatch(r"[a-f0-9]{32}", args.sub_token):
+        parser.error("--sub-token 必须是 32 位小写十六进制")
 
     cfg_in = load_config(args.config)
     cfg = {
@@ -671,6 +767,8 @@ def main():
         "ipv4": str(cfg_in["ipv4"]).strip(),
         "ipv6": str(cfg_in.get("ipv6") or "").strip(),
     }
+    if not cfg["privateKey"] or not cfg["publicKey"] or not cfg["ipv4"]:
+        raise SystemExit("config.json 的 private_key / endpoint_pub_key / ipv4 不能为空")
     ep = load_endpoints(args.endpoints)
     template = read_text(args.template)
     if "__PROXIES__" not in template:
@@ -678,26 +776,32 @@ def main():
     include_v6 = bool(cfg["ipv6"]) and not args.no_ipv6
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [SNI] + [
         s for s in ep.get("sni_candidates", []) if s != SNI]
+    snis = [s for s in snis if valid_sni(s)]
+    if not snis:
+        raise SystemExit("SNI 候选为空或格式无效")
     chain = [s.strip() for s in args.chain_proxy.split(",") if s.strip()]
     candidates = build_candidates(ep, args.transport, args.h2_pool,
                                   args.custom_endpoint, include_v6, args.count)
+    if not candidates:
+        raise SystemExit("没有可用节点：请检查 endpoints.json 或 Endpoint 范围")
     outdir = args.outdir
     os.makedirs(outdir, exist_ok=True)
 
     verification = None
     if args.verification_file:
         verification = read_json(args.verification_file)
-        if verification is None:
+        if not isinstance(verification, dict):
             raise SystemExit("无法读取隧道验证结果: " + args.verification_file)
     tunnel = {"enabled": bool(verification)}
     if args.no_probe:
         nodes = [dict(server=s, port=p, family=family(s), ok=False, latencyMs=None,
                       method="跳过", tier="unverified", error=None, unroutable=False,
-                      verified=False, kept=True, reason="跳过测速") for s, p in candidates]
+                      verified=False, kept=True, reason="跳过测速")
+                 for s, p in ((x[0], x[1]) for x in candidates)]
         results = nodes
         v6_unroutable = False
     else:
-        has_ipv6 = include_v6 and host_has_ipv6(ep)
+        has_ipv6 = include_v6 and host_has_ipv6(ep, args.transport)
         print("Runner IPv6 出口:", "有" if has_ipv6 else "无")
         v4_nodes = [c for c in candidates if family(c[0]) == "v4"]
         v6_nodes = [c for c in candidates if family(c[0]) == "v6"]
@@ -705,19 +809,26 @@ def main():
         if not has_ipv6:
             results += [dict(server=s, port=p, family="v6", ok=False, latencyMs=None,
                              method="跳过", tier="unverified", error="Runner 无 IPv6 出口",
-                             unroutable=True) for s, p in v6_nodes]
-        nodes, v6_unroutable = classify(results, args.max_latency, has_ipv6, ep,
-                                        args.keep_known_bad)
-        if verification:
-            nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
-                nodes, verification, args.max_latency)
-            tunnel["skipped"] = int(verification.get("skipped") or 0)
+                             unroutable=True) for s, p in ((x[0], x[1]) for x in v6_nodes)]
+        nodes, v6_unroutable = classify(results, args.max_latency, has_ipv6, ep)
 
-    kept = [(n["server"], n["port"]) for n in nodes if n["kept"]]
+    # 验证结果必须在两种生成模式下都合并；只探测不验证时保持原判定。
+    if verification:
+        nodes, tunnel["passed"], tunnel["failed"] = apply_verification(
+            nodes, verification, args.max_latency)
+        tunnel["skipped"] = int(verification.get("skipped") or 0)
+
+    network_by_pair = {(item[0], item[1]): (item[2] if len(item) > 2 else "h3")
+                       for item in candidates}
+    for node in nodes:
+        node["network"] = network_by_pair.get((node["server"], node["port"]), "h3")
+
+    kept = [(n["server"], n["port"], n.get("network", "h3"))
+            for n in nodes if n["kept"]]
+    if not kept and verification and tunnel.get("failed"):
+        raise SystemExit("没有通过真实隧道验证的节点，拒绝发布")
     selected = kept or candidates
-    if args.top and args.top > 0:
-        selected = selected[:args.top]
-    keep_set = set(selected)
+    keep_set = {(item[0], item[1]) for item in selected}
     for node in nodes:
         if (node["server"], node["port"]) in keep_set:
             latency = node.get("latencyMs")
@@ -726,13 +837,29 @@ def main():
             node["publishedNote"] = ("%s · %sms" % (prefix, latency)) if latency else prefix
 
     yaml_text = render_yaml(template, selected, cfg, snis, args.mtu, chain, include_v6,
-                            args.cc, args.test_url, args.transport)
+                            args.cc, args.test_url,
+                            "h3" if args.transport == "both" else args.transport)
+    # masque:// 链接无法表达 network: h2；both 模式只导出 H3 链接，避免
+    # Shadowrocket 把 H2 终点当 H3 连接而全部超时。
+    link_items = []
+    for item in selected:
+        server, port = item[0], item[1]
+        network = item[2] if len(item) > 2 else "h3"
+        if network == "h2":
+            continue
+        link_items.append((server, port))
     links_text = "\n".join(
-        masque_link("WARP | %s | %d" % (s, p), s, p, cfg, snis[i % len(snis)])
-        for i, (s, p) in enumerate(selected)
-    ) + "\n"
+        masque_link(node_name(s, p), s, p, cfg, snis[i % len(snis)])
+        for i, (s, p) in enumerate(link_items)
+    ) + ("\n" if link_items else "")
     health = make_health(results, nodes, len(selected), args.max_latency,
                          v6_unroutable, tunnel, ep, probed=not args.no_probe)
+    health["links"] = len(link_items)
+    health["networks"] = {name: sum(1 for item in selected
+                                   if (item[2] if len(item) > 2 else "h3") == name)
+                          for name in ("h3", "h2") if any(
+                              (item[2] if len(item) > 2 else "h3") == name
+                              for item in selected)}
     if not kept:
         health["fallback"] = True
 
@@ -772,6 +899,10 @@ def main():
         "bestEndpoint": {"server": best["server"], "port": best["port"],
                          "latencyMs": best["latencyMs"]} if best else None,
         "tunnel": tunnel, "transport": args.transport, "kernel": KERNEL_HINT,
+        "h2Pool": bool(args.h2_pool),
+        "transportCounts": {name: sum(1 for item in selected
+                                     if (item[2] if len(item) > 2 else "h3") == name)
+                            for name in ("h3", "h2")},
         "testUrl": args.test_url, "cc": args.cc,
     }
     write_json(os.path.join(outdir, "meta.json"), meta)

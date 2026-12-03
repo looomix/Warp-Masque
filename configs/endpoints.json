@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-30",
+  "updatedAt": "2026-12-02",
   "note": "MASQUE 端点池唯一数据源。generate.py 与前端 app.js 都读取本文件；失效端点只改这里，不需要改代码。读取失败时两边都会回退到内置常量。",
   "v4": [
     "162.159.198.1",
@@ -14,10 +14,30 @@
     "2606:4700:104::1",
     "2606:4700:104::2"
   ],
-  "ports": [443, 500, 1701, 4500, 4443, 8443, 8095],
-  "h2_v4": [],
+  "ports": [
+    443,
+    500,
+    1701,
+    4500,
+    4443,
+    8443,
+    8095
+  ],
+  "h2_v4": [
+    "162.159.198.3",
+    "162.159.198.90",
+    "162.159.198.171",
+    "162.159.198.254"
+  ],
   "h2_v6": [],
-  "h2_ports": [443, 8443, 2053, 2096, 2087, 2083],
+  "h2_ports": [
+    443,
+    8443,
+    2053,
+    2096,
+    2087,
+    2083
+  ],
   "known_bad_segments": [
     "162.159.194",
     "162.159.196",
@@ -34,5 +54,6 @@
   "sources": [
     "https://raw.githubusercontent.com/looomix/Warp-Masque/main/configs/endpoints.json",
     "https://cdn.jsdelivr.net/gh/looomix/Warp-Masque@main/configs/endpoints.json"
-  ]
+  ],
+  "h2_note": "H2 候选样本：来自 warp-mihomo 的 3–254 段做法；未全量验证，请用工作流的 verify_tunnel 抽样确认后再扩大。"
 }

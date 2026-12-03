@@ -39,6 +39,8 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
     }
     if cfg.get("ipv6"):
         proxy["ipv6"] = cfg["ipv6"]
+    if node.get("network") == "h2":
+        proxy["network"] = "h2"
     return {
         "mode": "rule", "allow-lan": False,
         "mixed-port": mixed_port, "external-controller": "127.0.0.1:%d" % controller_port,
@@ -53,8 +55,8 @@ def single_node_config(cfg, node, sni, mixed_port, controller_port, mtu):
 
 
 def has_ipv6_egress(probe_host="2606:4700:103::2"):
-    """本机是否有 IPv6 出口；没有时无法验证 v6 节点，只能标记跳过。"""
-    return g.udp_probe(probe_host, 443)
+    """本机是否有 IPv6 出口；UDP 或 TCP 任一可达都先尝试验证。"""
+    return g.udp_probe(probe_host, 443) or g.tcp_probe(probe_host, 443)
 
 
 def wait_controller(port, timeout):
@@ -164,6 +166,17 @@ def main():
     parser.add_argument("--test-url", default=TEST_URL)
     args = parser.parse_args()
 
+    if args.timeout <= 0:
+        parser.error("--timeout 必须大于 0")
+    if not 1 <= args.workers <= 16:
+        parser.error("--workers 应在 1-16 之间")
+    if args.limit < 0:
+        parser.error("--limit 不能为负数")
+    if not 1 <= args.attempts <= 5:
+        parser.error("--attempts 应在 1-5 之间")
+    if not 1200 <= args.mtu <= 1500:
+        parser.error("--mtu 应在 1200-1500 之间")
+
     cfg_in = g.load_config(args.config)
     cfg = {"privateKey": str(cfg_in["private_key"]).strip(),
            "publicKey": g.pem_body(cfg_in["endpoint_pub_key"]),
@@ -180,6 +193,9 @@ def main():
         print("没有待验证节点，跳过隧道验证 -> %s" % args.output)
         return
     snis = [s.strip() for s in args.sni_pool.split(",") if s.strip()] or [args.sni]
+    snis = [s for s in snis if g.valid_sni(s)]
+    if not snis:
+        parser.error("--sni / --sni-pool 没有有效域名")
 
     workroot = tempfile.mkdtemp(prefix="warp-verify-")
     v6_ok = has_ipv6_egress()

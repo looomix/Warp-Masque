@@ -26,7 +26,6 @@
   const JSD_BASE = `https://cdn.jsdelivr.net/gh/${REPO.owner}/${REPO.repo}@main`;
   const ACTIONS_URL = `https://github.com/${REPO.owner}/${REPO.repo}/actions/workflows/generate-warp.yml`;
   const REPO_URL = `https://github.com/${REPO.owner}/${REPO.repo}`;
-  const TRACE_URL = "https://cloudflare.com/cdn-cgi/trace";
   const AUTO_CLEAR_MS = 60_000;
   const KERNEL_HINT = "MASQUE 出站需要 Mihomo Alpha 内核（>= 1.19.0-alpha），稳定版会报 unknown proxy type";
   const TEST_URL = "https://cloudflare.com/cdn-cgi/trace";
@@ -48,6 +47,8 @@
     v4: ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"],
     v6: ["2606:4700:103::1", "2606:4700:103::2", "2606:4700:104::1", "2606:4700:104::2"],
     ports: [443, 500, 1701, 4500, 4443, 8443, 8095],
+    h2_v4: ["162.159.198.3", "162.159.198.90", "162.159.198.171", "162.159.198.254"],
+    h2_v6: [],
     h2_ports: [443, 8443, 2053, 2096, 2087, 2083],
     known_bad_segments: ["162.159.194", "162.159.196", "162.159.197", "162.159.204", "2606:4700:102", "2606:4700:105"],
     sni_candidates: ["www.cloudflareaccess.com", "speed.cloudflare.com", "zt-masque.cloudflareclient.com"],
@@ -80,6 +81,18 @@
   const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   }[ch]));
+  const HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+  function validSni(value) {
+    const text = String(value || "").trim();
+    return Boolean(text) && text.length <= 253 && HOST_RE.test(text);
+  }
+  function mtuValue() {
+    const value = Number($("#mtu").value);
+    if (!Number.isInteger(value) || value < 1200 || value > 1500) {
+      throw new Error("MTU 必须是 1200-1500 之间的整数");
+    }
+    return value;
+  }
 
   /* -------------------------------------------------------------- 本地记忆 --- */
 
@@ -235,27 +248,48 @@
       state.endpoints = Object.assign({}, FALLBACK_ENDPOINTS, data);
     }
   }
+  function endpointServers(ep, mode, wantV6, h2Pool) {
+    const v4 = h2Pool ? (ep.h2_v4 && ep.h2_v4.length ? ep.h2_v4 : ep.v4) : ep.v4;
+    const v6 = h2Pool ? (ep.h2_v6 && ep.h2_v6.length ? ep.h2_v6 : ep.v6) : ep.v6;
+    if (mode === "v6") return wantV6 ? [...v6] : [];
+    if (mode === "v4") return [...v4];
+    return [...v4, ...(wantV6 ? v6 : [])];
+  }
   function nodeList() {
     const ep = state.endpoints;
     const wantV6 = $("#ipv6").checked;
     const mode = $("#endpointMode").value;
     const portValue = $("#portMode").value;
     const h2Pool = $("#h2Pool") && $("#h2Pool").checked;
-    const useH2 = $("#network").value === "h2" && h2Pool;
-    const ports = portValue === "all"
-      ? (useH2 ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports)
-      : [Number(portValue)];
-    let servers;
-    if (mode === "v6") servers = wantV6 ? [...ep.v6] : [];
-    else if (mode === "v4") servers = [...ep.v4];
-    else {
-      servers = [...ep.v4];
-      if (wantV6) servers.push(...ep.v6);
-    }
+    const network = $("#network").value;
     const custom = ($("#customEndpoint").value || "").split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean);
-    servers.push(...custom.filter((s) => !servers.includes(s)));
-    if (!servers.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
-    let list = servers.flatMap((server) => ports.map((port) => ({ server, port })));
+
+    const makePool = (net) => {
+      const isH2 = net === "h2";
+      const servers = endpointServers(ep, mode, wantV6, isH2 && h2Pool);
+      custom.forEach((server) => {
+        if (!servers.includes(server)) servers.push(server);
+      });
+      const useH2Ports = isH2;
+      const allPorts = (useH2Ports ? (ep.h2_ports || FALLBACK_ENDPOINTS.h2_ports) : ep.ports).map(Number);
+      const ports = portValue === "all" ? allPorts : [Number(portValue)];
+      if (portValue !== "all" && !allPorts.includes(Number(portValue))) {
+        throw new Error(`${net.toUpperCase()} 模式不支持端口 ${portValue}`);
+      }
+      return servers.flatMap((server) => ports.map((port) => ({ server, port, network: net })));
+    };
+
+    let list;
+    if (network === "h2") {
+      list = makePool("h2");
+    } else if (network === "h3") {
+      list = makePool("h3");
+    } else {
+      list = makePool("h3");
+      const seen = new Set(list.map((n) => `${n.server}|${n.port}`));
+      list.push(...makePool("h2").filter((n) => !seen.has(`${n.server}|${n.port}`)));
+    }
+    if (!list.length) throw new Error("请启用 IPv6 或更换 Endpoint 范围");
     const count = Number($("#nodeCount").value || 0);
     if (count > 0 && count < list.length) {
       const bad = ep.known_bad_segments || [];
@@ -278,12 +312,14 @@
   function healthOf(node) {
     const nodes = state.health && state.health.nodes;
     if (!Array.isArray(nodes)) return null;
-    return nodes.find((n) => n.server === node.server && Number(n.port) === Number(node.port)) || null;
+    return nodes.find((n) => n.server === node.server && Number(n.port) === Number(node.port)
+      && (!n.network || !node.network || n.network === node.network)) || null;
   }
   function orderedNodes() {
     let list = nodeList();
     const bad = state.endpoints.known_bad_segments || [];
     list = list.filter((n) => !bad.some((prefix) => n.server.startsWith(prefix)));
+    if (!list.length) throw new Error("没有可用节点：自定义/已知坏段过滤后为空");
     if (!$("#sortByLatency").checked || !state.health || !Array.isArray(state.health.nodes)) return list;
     const tierOrder = { tunnel: 0, quic: 1, tls: 2, unverified: 3, quic_only: 4, tunnel_failed: 5, unreachable: 6 };
     return [...list].filter((n) => {
@@ -304,7 +340,9 @@
     const custom = ($("#sniPool").value || "").split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
     const fallback = [$("#sni").value.trim() || "www.cloudflareaccess.com",
       ...(state.endpoints.sni_candidates || []).filter((s) => s !== $("#sni").value.trim())];
-    return custom.length ? custom : fallback;
+    const list = (custom.length ? custom : fallback).filter(validSni);
+    if (!list.length) throw new Error("SNI 候选格式无效");
+    return list;
   }
   function chainList() {
     return ($("#chainProxy").value || "").split(/[,，]+/).map((s) => s.trim()).filter(Boolean);
@@ -345,9 +383,9 @@
     const a = state.account;
     const ipv6Line = $("#ipv6").checked && a.ipv6 ? `\n    ipv6: ${a.ipv6}` : "";
     const chainLine = $("#chainProxy").value.trim() ? "\n    dialer-proxy: 链式出口" : "";
-    const networkLine = $("#network").value === "h2" ? "\n    network: h2" : "";
-    const mtu = Number($("#mtu").value || 1280);
-    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${sni}${networkLine}${chainLine}`;
+    const networkLine = node.network === "h2" ? "\n    network: h2" : "";
+    const mtu = mtuValue();
+    return `  # ${note}\n  - name: "${name}"\n    type: masque\n    server: ${q(node.server)}\n    port: ${node.port}\n    private-key: ${a.privateKey}\n    public-key: ${pemBody(a.publicKey)}\n    ip: ${a.ipv4}${ipv6Line}\n    uri: https://cloudflareaccess.com\n    mtu: ${mtu}\n    udp: ${$("#udp").checked}\n    remote-dns-resolve: true\n    congestion-controller: ${$("#cc").value}\n    dns: [ 1.1.1.1, 8.8.8.8 ]\n    sni: ${q(sni)}${networkLine}${chainLine}`;
   }
   function buildGroups(names, byServer, chainNames) {
     const ind = (values, n = 6) => values.map((v) => `${" ".repeat(n)}- ${v}`).join("\n");
@@ -414,6 +452,7 @@
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE private_key 或 endpoint_pub_key，无法生成 Clash YAML。";
     const nodes = orderedNodes();
+    if (!nodes.length) throw new Error("没有可发布的节点");
     const names = namesOf(nodes);
     const snis = sniList();
     const chains = chainEntries();
@@ -441,14 +480,21 @@
       .replace("__RULES_BLOCK__", buildRules());
   }
   function namesOf(nodes) {
-    return nodes.map((n) => `WARP | ${n.server} | ${n.port}`);
+    return nodes.map((n) => n.network === "h2"
+      ? `WARP H2 | ${n.server} | ${n.port}`
+      : `WARP | ${n.server} | ${n.port}`);
   }
   function buildLinks() {
     const a = state.account;
     if (!a || !a.privateKey || !a.publicKey) return "当前账号缺少 MASQUE 密钥，无法生成 masque:// 分享链接。";
     const snis = sniList();
+    const network = $("#network").value;
+    let nodes = orderedNodes();
+    // masque:// 没有 network 参数；H2 与双轨模式只导出 H3 链接，避免把 H2 终点当 H3。
+    if (network !== "h3") nodes = nodes.filter((n) => n.network !== "h2");
+    if (!nodes.length) return "H2 模式仅提供 Mihomo YAML；masque:// 链接无法表达 network: h2。\n";
     const enc = (v) => encodeURIComponent(String(v)).replace(/%2C/g, ",");
-    return orderedNodes().map((n, i) => {
+    return nodes.map((n, i) => {
       const name = `WARP | ${n.server} | ${n.port}`;
       const params = [
         `publicKey=${enc(pemBody(a.publicKey))}`,
@@ -472,7 +518,17 @@
     state.outputs.yaml = state.manualOverride || !state.canonicalYaml ? buildYaml() : state.canonicalYaml;
     state.outputs.links = buildLinks();
     $("#result").hidden = false;
-    $("#resultMeta").textContent = `${$("#network").value.toUpperCase()} · ${orderedNodes().length} 节点 · ${state.templateSource}`;
+    const mode = $("#network").value;
+    const nodes = orderedNodes();
+    const counts = nodes.reduce((acc, n) => {
+      const key = n.network || "h3";
+      acc[key] = (acc[key] || 0) + 1;
+      return acc;
+    }, {});
+    const nodeLabel = mode === "both"
+      ? `${nodes.length} 节点（H3 ${counts.h3 || 0} + H2 ${counts.h2 || 0}）`
+      : `${nodes.length} 节点`;
+    $("#resultMeta").textContent = `${mode.toUpperCase()} · ${nodeLabel} · ${state.templateSource}`;
     showTab(state.tab);
     completeWizard("generate");
   }
@@ -575,7 +631,7 @@
   }
   function checkRow(kind, title, detail) {
     const icon = kind === "ok" ? "✓" : kind === "warn" ? "!" : "×";
-    return `<div class="check-row ${kind}"><span class="dot">${icon}</span><div><b>${title}</b><p>${detail}</p></div></div>`;
+    return `<div class="check-row ${kind}"><span class="dot">${icon}</span><div><b>${esc(title)}</b><p>${esc(detail)}</p></div></div>`;
   }
   async function runCheck() {
     const box = $("#checkResult");
@@ -617,9 +673,9 @@
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 8000);
-      await fetch(`${TRACE_URL}?t=${Date.now()}`, { mode: "no-cors", cache: "no-store", signal: controller.signal });
+      await fetch(`${TEST_URL}?t=${Date.now()}`, { mode: "no-cors", cache: "no-store", signal: controller.signal });
       clearTimeout(timer);
-      rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TRACE_URL} 发起请求。`));
+      rows.push(checkRow("ok", "本机可直连 Cloudflare", `已向 ${TEST_URL} 发起请求。`));
     } catch {
       rows.push(checkRow("fail", "本机直连 Cloudflare 失败", "请检查本机网络、DNS 或系统代理。"));
     }
@@ -635,10 +691,11 @@
   function renderLibrary() {
     const select = $("#accountLibrary");
     if (!select) return;
-    const library = readStore(LS_LIBRARY, []);
+    const storedLibrary = readStore(LS_LIBRARY, []);
+    const library = Array.isArray(storedLibrary) ? storedLibrary : [];
     const selected = readStore(LS_LIBRARY_SELECTED, "");
     select.innerHTML = '<option value="">— 选择已保存的账号 —</option>' + library.map((item, i) =>
-      `<option value="${i}"${String(i) === String(selected) ? " selected" : ""}>${item.name || `账号 ${i + 1}`}</option>`).join("");
+      `<option value="${i}"${String(i) === String(selected) ? " selected" : ""}>${esc(item.name || `账号 ${i + 1}`)}</option>`).join("");
     const active = library[Number(selected)];
     if (active && $("#accountText") && !$("#accountText").value.trim()) {
       $("#accountText").value = active.json;
@@ -649,7 +706,8 @@
     const raw = $("#accountText").value.trim();
     if (!raw) { toast("请先粘贴账号 JSON"); return; }
     try { JSON.parse(raw); } catch { toast("账号 JSON 格式错误"); return; }
-    const library = readStore(LS_LIBRARY, []);
+    const storedLibrary = readStore(LS_LIBRARY, []);
+    const library = Array.isArray(storedLibrary) ? storedLibrary : [];
     const name = ($("#accountName").value || "").trim() || `账号 ${library.length + 1}`;
     library.push({ name, json: raw, savedAt: new Date().toISOString() });
     writeStore(LS_LIBRARY, library);
@@ -661,7 +719,8 @@
     const select = $("#accountLibrary");
     const index = Number(select.value);
     if (!select.value) { toast("请先选择账号"); return; }
-    const library = readStore(LS_LIBRARY, []);
+    const storedLibrary = readStore(LS_LIBRARY, []);
+    const library = Array.isArray(storedLibrary) ? storedLibrary : [];
     library.splice(index, 1);
     writeStore(LS_LIBRARY, library);
     writeStore(LS_LIBRARY_SELECTED, "");
@@ -672,7 +731,8 @@
   /* ------------------------------------------------------------- 向导/版本 --- */
 
   function renderWizard() {
-    state.wizard = readStore(LS_WIZARD, state.wizard);
+    const saved = readStore(LS_WIZARD, state.wizard);
+    state.wizard = saved && typeof saved === "object" ? { ...state.wizard, ...saved } : state.wizard;
     ["generate", "subscribe", "check"].forEach((step) => {
       const el = $(`#step-${step}`);
       if (el) el.classList.toggle("done", !!state.wizard[step]);
