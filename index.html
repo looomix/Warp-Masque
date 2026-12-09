@@ -18,10 +18,11 @@
     </div></header>
 
     <main>
-      <section class="hero wrap" id="top">
+      <section class="wrap hero" id="top">
         <div class="eyebrow"><span></span> MASQUE · Clash / Mihomo · 真实隧道验证</div>
         <h1>Cloudflare WARP<br /><span>配置生成器</span></h1>
         <p class="lead">通过 GitHub Actions 注册 WARP 设备，探测并真实验证 MASQUE 端点，生成 Clash / Mihomo / Shadowrocket 配置。订阅地址带随机 token，可随时轮换。</p>
+        <p class="hint">本页仅为配置生成工具，不提供代理或 VPN 服务，与 Cloudflare 无关联。使用即表示您已阅读并同意 <a href="https://github.com/looomix/Warp-Masque/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">免责声明</a>；请勿用于违反所在地法律或上游服务条款的用途。</p>
         <div class="hero-actions"><a class="btn btn-primary" href="#generator">开始生成</a><a class="btn btn-secondary" href="#health">运行自检</a></div>
         <div class="chips"><span>隧道验证</span><span>分层竞速</span><span>多客户端</span><span>token 轮换</span></div>
         <div class="wizard" id="wizard">
@@ -133,11 +134,11 @@
           <details><summary>探测是怎么做的？</summary><p>默认用 QUIC 版本协商判断 UDP 可达；勾选 verify_tunnel 后，Runner 会下载 mihomo Alpha，对每个节点发真实请求——测试地址是 cdn-cgi/trace 时，要求返回 <b>warp=on</b>（证明真的走了 WARP 隧道），否则视为"能回包但没走 WARP"的假阳性。endpoints.json 里标记了社区实测"回包但握手失败"的网段，默认剔除。</p></details>
           <details><summary>支持哪些客户端？</summary><p><b>支持：</b>Mihomo / Clash.Meta（需 <b>Alpha 内核 ≥ 1.19.0-alpha</b>，导入 YAML）、Shadowrocket（用 masque:// 链接）。<br><b>不支持：</b>官方 sing-box 内核没有带 WARP 密钥的 MASQUE outbound，导入会报 unknown outbound，因此本项目不提供 sing-box 配置；Surge、Quantumult X、Stash 也不支持 MASQUE。</p></details>
           <details><summary>点了“一键清空”后还会出现吗？</summary><p>不会。清空会写入浏览器本地标记，刷新后保持空白；点“恢复生成信息”可重新载入。</p></details>
-          <details><summary>合规说明</summary><p>非官方项目，与 Cloudflare、Amnezia 无关联。使用 WARP 请遵守 Cloudflare 条款与所在地区法律。</p></details>
+          <details><summary>合规与免责</summary><p>本项目为配置生成工具，不是 VPN / 代理服务，与 Cloudflare、usque、Mihomo、Amnezia 均无隶属或授权关系。<b>禁止</b>用于规避所在地法律法规、转售或搭建面向公众的代理服务、批量注册绕过风控。生成物含私钥，等同账号凭据；公开仓库中的订阅地址任何人都能读到，随机 token 不是访问控制。完整条款（禁止用途、无担保、责任限制、法律风险）见 <a href="https://github.com/looomix/Warp-Masque/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">DISCLAIMER.md</a>。</p></details>
         </div>
       </section>
     </main>
-    <footer class="footer"><div class="wrap"><strong>Warp Masque · WARP Config Generator</strong><span>静态前端 + GitHub Actions 云端生成</span><span>非官方项目</span></div></footer>
+    <footer class="footer"><div class="wrap"><strong>Warp Masque · WARP Config Generator</strong><span>静态前端 + GitHub Actions 云端生成</span><span>非官方项目 · <a href="https://github.com/looomix/Warp-Masque/blob/main/DISCLAIMER.md" target="_blank" rel="noopener">免责声明</a></span></div></footer>
 
     <div class="modal" id="qrModal" hidden>
       <div class="modal-card"><h3>扫码导入订阅</h3><div id="qrImage" class="qr-canvas" role="img" aria-label="订阅二维码"></div><p class="hint" id="qrUrl"></p><button type="button" class="btn btn-mini" id="qrClose">关闭</button></div>
