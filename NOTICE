@@ -5,3 +5,20 @@ Mihomo MASQUE subscription, and commit it to the repository so GitHub Pages
 can serve it as a Clash subscription URL.
 
 Distributed under AGPL-3.0-only. See LICENSE for the full text.
+
+This project is independent and is not affiliated with, endorsed by, sponsored
+by, or authorized by Cloudflare, Inc., or by the maintainers of usque, Mihomo,
+Shadowrocket or Amnezia. "Cloudflare", "WARP", "Clash", "Mihomo",
+"Shadowrocket" and "Amnezia" are trademarks of their respective owners and are
+used only to describe technical compatibility.
+
+Use of this software and of any generated configuration is governed by
+DISCLAIMER.md, which contains the prohibited uses, the warranty disclaimer, the
+limitation of liability, the indemnity and the governing-law clause. The
+software and its output are provided "AS IS", without warranty of any kind,
+express or implied. To the maximum extent permitted by law, the authors shall
+not be liable for any claim, damages or other liability arising from the use of
+the software or its output.
+
+WARP is a service operated by Cloudflare, Inc. You are responsible for
+complying with its terms of service and with the laws applicable to you.
