@@ -10,3 +10,11 @@ usque.zip
 mihomo
 mihomo.gz
 *.log
+
+# 含 WARP 私钥的生成物：默认不入库，防止误提交
+# 仅当仓库为私有、且在工作流中勾选 commit + publish_ack 时，才由工作流用 git add -f 显式发布
+configs/usque-config.json
+configs/warp-masque.yaml
+configs/warp-masque-links.txt
+configs/verification.json
+configs/sub-*.yaml

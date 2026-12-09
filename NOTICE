@@ -13,12 +13,18 @@ Shadowrocket or Amnezia. "Cloudflare", "WARP", "Clash", "Mihomo",
 used only to describe technical compatibility.
 
 Use of this software and of any generated configuration is governed by
-DISCLAIMER.md, which contains the prohibited uses, the warranty disclaimer, the
-limitation of liability, the indemnity and the governing-law clause. The
-software and its output are provided "AS IS", without warranty of any kind,
-express or implied. To the maximum extent permitted by law, the authors shall
-not be liable for any claim, damages or other liability arising from the use of
-the software or its output.
+DISCLAIMER.md (Chinese, controlling) and DISCLAIMER.en.md (English translation),
+which contain the prohibited uses, the warranty disclaimer, the limitation of
+liability, the indemnity and the governing-law clause. The software and its
+output are provided "AS IS", without warranty of any kind, express or implied.
+To the maximum extent permitted by law, the authors shall not be liable for any
+claim, damages or other liability arising from the use of the software or its
+output.
+
+Generated output contains WARP private keys. Such files are excluded from
+version control by .gitignore, and the generation workflow refuses to commit
+them unless the repository is private and the publisher has explicitly
+acknowledged the risk.
 
 WARP is a service operated by Cloudflare, Inc. You are responsible for
 complying with its terms of service and with the laws applicable to you.

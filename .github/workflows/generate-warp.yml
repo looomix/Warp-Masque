@@ -8,7 +8,13 @@ on:
         required: false
         default: gh-actions
       commit:
-        description: 把含私钥的文件提交到仓库（页面订阅才会更新）
+        description: 发布订阅（把含私钥的文件提交到仓库）；仅私有仓库可用，默认关闭
+        type: choice
+        required: false
+        default: 'no'
+        options: ['no', 'yes']
+      publish_ack:
+        description: 我已确认仓库为私有，且知晓私钥会写入 git 历史（commit=yes 时必须勾选）
         type: boolean
         required: false
         default: false
@@ -324,7 +330,29 @@ jobs:
           ./mihomo -t -f dist/warp-masque.yaml || { echo "::error::mihomo 无法加载生成的订阅"; exit 1; }
           echo "mihomo -t 校验通过"
 
+      - name: 提交前安全校验（公开仓库一律拒绝）
+        if: ${{ inputs.commit == 'yes' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH_ACK: ${{ inputs.publish_ack }}
+        run: |
+          set -euo pipefail
+          if [ "${PUBLISH_ACK:-false}" != "true" ]; then
+            echo "::error::勾选 commit 前必须先勾选 publish_ack：私钥一旦提交即进入 git 历史，删除文件无法撤回。"
+            exit 1
+          fi
+          PRIVATE=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${{ github.repository }}" \
+            | python3 -c 'import json,sys;print(json.load(sys.stdin).get("private"))')
+          if [ "$PRIVATE" != "True" ]; then
+            echo "::error::仓库 ${{ github.repository }} 当前为公开仓库，拒绝提交含私钥的订阅；请改用私有仓库，或只使用 artifact / Worker 方案。"
+            exit 1
+          fi
+          echo "仓库为私有，允许发布订阅"
+
       - name: 复制到 configs（供 Pages 发布）
+        if: ${{ inputs.commit == 'yes' }}
         shell: bash
         env:
           LEGACY_PATH: ${{ inputs.legacy_path }}
@@ -353,15 +381,16 @@ jobs:
           print("订阅路径:", m['subscriptionPath'])
           PY
 
-      - name: 提交订阅配置（需勾选 commit）
-        if: ${{ inputs.commit }}
+      - name: 提交订阅配置（需 commit=yes 且仓库为私有）
+        if: ${{ inputs.commit == 'yes' }}
         shell: bash
         run: |
           set -euo pipefail
-          echo "警告：本次提交包含 WARP 私钥，请勿公开转发订阅链接"
+          echo "警告：本次提交包含 WARP 私钥，仅限私有仓库，请勿公开转发订阅链接"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A configs/
+          # .gitignore 默认排除含私钥的产物，此处按已通过的私有仓库校验显式强制加入
+          git add -A -f configs/
           if git diff --cached --quiet; then
             echo "配置无变化，无需提交"
           else

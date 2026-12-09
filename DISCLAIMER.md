@@ -1,8 +1,9 @@
 # 免责声明与使用条款
 
 **项目名称**：Warp Masque（Cloudflare WARP 配置生成器）  
-**版本**：v1.0  
+**版本**：v1.1  
 **生效日期**：2026 年 12 月 9 日  
+**英文版本**：[DISCLAIMER.en.md](DISCLAIMER.en.md)（仅为便利提供；依第 13.5 条，与中文版本冲突时以本文件为准）  
 **适用对象**：本仓库（`looomix/Warp-Masque`）的全部源代码、脚本、GitHub Actions 工作流、静态页面、文档，以及由本项目直接或间接生成的全部配置文件、订阅链接、二维码、诊断报告与文本输出（以下统称“本软件”与“生成物”）。
 
 > **请在使用前完整阅读本文件。**
@@ -190,19 +191,11 @@
 | 版本 | 日期 | 说明 |
 | --- | --- | --- |
 | v1.0 | 2026-12-09 | 首次发布：确立项目性质、禁止用途、凭据安全、无担保、责任限制与补偿、AGPL 附加条款效力、法律风险提示与管辖 |
+| v1.1 | 2026-12-09 | 拆分为中英双语两个文件；与历史清理、提交护栏同步更新 |
 
-## 附录 B：English Summary (Non-binding)
+## 附录 B：英文版本
 
-This notice is written in Chinese; the Chinese version prevails. The following summary is provided for convenience only.
-
-- **Nature.** Warp Masque is a configuration-generation and validation tool. The authors are not a VPN or proxy service provider, do not register accounts on your behalf, do not resell traffic, and are not affiliated with, endorsed by, or authorized by Cloudflare, Inc. or the maintainers of usque, Mihomo, Shadowrocket or Amnezia. All trademarks belong to their respective owners.
-- **No warranty.** The software and any generated configuration are provided “AS IS” and “AS AVAILABLE”, without any express or implied warranty, including fitness for a particular purpose, non-infringement, availability, accuracy, or legality in any jurisdiction.
-- **Prohibited uses.** You must not use the software or its output to circumvent lawfully imposed network controls, to resell, rent, sub-license or operate public proxy/VPN services, to mass-register or evade upstream risk controls, to infringe third-party rights, or in violation of sanctions and export-control laws.
-- **Credentials.** Generated files contain WARP private keys and are equivalent to account credentials. Random tokens are not access control. Committing them to a public repository exposes them to everyone and to git history.
-- **Liability.** To the maximum extent permitted by law, the authors disclaim liability for any indirect, incidental, special, punitive or consequential damages, and their aggregate liability is zero. Liability that cannot be excluded by law (intentional misconduct, gross negligence, personal injury) is not excluded.
-- **Indemnity.** You agree to indemnify the authors against claims, penalties and costs arising from your unlawful or non-compliant use.
-- **Licence.** AGPL-3.0-only. These disclaimers are additional terms permitted by section 7 of that licence; they do not restrict the freedoms granted by the licence in the software itself.
-- **Governing law.** The laws of the People’s Republic of China (excluding Hong Kong, Macao and Taiwan). Disputes are subject to the competent court at the authors’ principal place of residence, without prejudice to mandatory consumer-protection rules in your jurisdiction.
+完整英文译本见 [DISCLAIMER.en.md](DISCLAIMER.en.md)，与本文逐条对应。该译本仅为便利而提供；依第 13.5 条，如与中文版本冲突，以中文版本为准。
 
 ---
 

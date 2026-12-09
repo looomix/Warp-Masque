@@ -1,7 +1,0 @@
-{
-  "token": "0d5017783a30003d257518838e6c9a13",
-  "path": "configs/sub-0d5017783a30003d257518838e6c9a13.yaml",
-  "generatedAt": "2026-12-02T08:08:02Z",
-  "rotatable": true,
-  "note": "订阅地址含私钥。轮换 token 后旧路径立即失效。"
-}
